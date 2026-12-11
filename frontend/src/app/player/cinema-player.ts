@@ -15,8 +15,8 @@ import { DurationPipe } from '../media/duration.pipe';
 import { FileSizePipe } from '../media/file-size.pipe';
 import { MediaDetails, MediaItem, SubtitleTrack } from '../media/media.models';
 import { MediaService } from '../media/media.service';
+import { WEBOS_KEY_CODES, isBackKey, isBlueKey, isRedKey, isYellowKey } from './remote-keys';
 
-const WEBOS_BACK_KEY_CODE = 461;
 const SEEK_STEP_SECONDS = 10;
 const OVERLAY_IDLE_MS = 3500;
 
@@ -171,6 +171,15 @@ export class CinemaPlayer {
     }
   }
 
+  protected toggleControls(): void {
+    if (this.controlsVisible()) {
+      this.clearHideTimer();
+      this.controlsVisible.set(false);
+    } else {
+      this.revealControls();
+    }
+  }
+
   protected closePlayer(): void {
     this.clearHideTimer();
     this.exitFullscreen();
@@ -203,27 +212,27 @@ export class CinemaPlayer {
   }
 
   protected handleRemoteKey(event: KeyboardEvent): void {
+    if (isRedKey(event)) {
+      event.preventDefault();
+      this.toggleControls();
+      return;
+    }
+
     this.revealControls();
 
-    const isBackKey =
-      event.key === 'Escape' ||
-      event.key === 'Backspace' ||
-      event.key === 'GoBack' ||
-      event.keyCode === WEBOS_BACK_KEY_CODE;
-
-    if (isBackKey) {
+    if (isBackKey(event)) {
       event.preventDefault();
       this.closePlayer();
       return;
     }
 
-    if (event.key === 'f' || event.key === 'F') {
+    if (event.key === 'f' || event.key === 'F' || isBlueKey(event)) {
       event.preventDefault();
       this.toggleFullscreen();
       return;
     }
 
-    if (event.key === 'c' || event.key === 'C') {
+    if (event.key === 'c' || event.key === 'C' || isYellowKey(event)) {
       event.preventDefault();
       this.cycleSubtitle();
       return;
@@ -234,13 +243,19 @@ export class CinemaPlayer {
       return;
     }
 
-    if (event.key === 'ArrowRight') {
+    if (event.keyCode === WEBOS_KEY_CODES.PLAY && typeof video.play === 'function') {
+      event.preventDefault();
+      void Promise.resolve(video.play()).catch(() => undefined);
+    } else if (event.keyCode === WEBOS_KEY_CODES.PAUSE && typeof video.pause === 'function') {
+      event.preventDefault();
+      video.pause();
+    } else if (event.key === 'ArrowRight' || event.keyCode === WEBOS_KEY_CODES.FAST_FORWARD) {
       event.preventDefault();
       video.currentTime = Math.min(
         video.duration || Infinity,
         video.currentTime + SEEK_STEP_SECONDS,
       );
-    } else if (event.key === 'ArrowLeft') {
+    } else if (event.key === 'ArrowLeft' || event.keyCode === WEBOS_KEY_CODES.REWIND) {
       event.preventDefault();
       video.currentTime = Math.max(0, video.currentTime - SEEK_STEP_SECONDS);
     }

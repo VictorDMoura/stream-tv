@@ -133,4 +133,36 @@ describe('CinemaPlayer', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(closedSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('handles LG webOS color buttons (Red, Yellow, Blue)', async () => {
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/vid-1').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const container = root.querySelector('.cinema-root') as HTMLElement;
+    const fullscreenMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(container, 'requestFullscreen', {
+      value: fullscreenMock,
+      configurable: true,
+    });
+
+    // Yellow (keyCode 405) cycles subtitle
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ColorF2Yellow', keyCode: 405 }));
+    fixture.detectChanges();
+    expect(root.textContent).toContain('CC: Desativada');
+
+    // Blue (keyCode 406) triggers fullscreen
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ColorF3Blue', keyCode: 406 }));
+    expect(fullscreenMock).toHaveBeenCalledTimes(1);
+
+    // Red (keyCode 403) toggles overlay bar visibility
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ColorF0Red', keyCode: 403 }));
+    fixture.detectChanges();
+    expect(root.querySelector('.overlay-bar')?.classList.contains('overlay-hidden')).toBe(true);
+  });
 });

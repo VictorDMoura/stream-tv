@@ -58,6 +58,17 @@
     </div>
 
     <div class="actions">
+      <button
+        type="button"
+        class="cinema-btn"
+        data-tv-focusable="true"
+        (click)="toggleControls()"
+        (focus)="revealControls()"
+      >
+        <span class="color-dot dot-red" aria-hidden="true"></span>
+        Ocultar barra
+      </button>
+
       @if (selectableSubtitles().length > 0) {
         <button
           type="button"
@@ -66,6 +77,7 @@
           (click)="cycleSubtitle()"
           (focus)="revealControls()"
         >
+          <span class="color-dot dot-yellow" aria-hidden="true"></span>
           CC: {{ activeSubtitleLabel() }}
         </button>
       }
@@ -77,6 +89,7 @@
         (click)="toggleFullscreen()"
         (focus)="revealControls()"
       >
+        <span class="color-dot dot-blue" aria-hidden="true"></span>
         {{ isFullscreen() ? 'Sair da tela cheia' : 'Tela cheia' }}
       </button>
     </div>
