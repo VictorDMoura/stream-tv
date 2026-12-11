@@ -1,0 +1,85 @@
+<div class="shell">
+  @if (selectedItem(); as active) {
+    <section class="player-screen" aria-label="Player de vídeo">
+      <header class="player-bar">
+        <button
+          type="button"
+          class="tv-button"
+          data-tv-focusable="true"
+          (click)="closePlayer()"
+        >
+          ← Voltar ao catálogo
+        </button>
+        <div class="player-meta">
+          <h1>{{ active.title }}</h1>
+          <span>{{ active.extension.toUpperCase() }} · {{ formatBytes(active.sizeBytes) }}</span>
+        </div>
+      </header>
+
+      <div class="video-stage">
+        <video
+          #videoPlayer
+          class="video-element"
+          [src]="activeStreamUrl()"
+          controls
+          autoplay
+          playsinline
+        ></video>
+      </div>
+    </section>
+  } @else {
+    <header class="topbar">
+      <div class="brand">
+        <h1>Stream TV</h1>
+        <p>Biblioteca local para LG webOS</p>
+      </div>
+
+      <button
+        type="button"
+        class="tv-button"
+        data-tv-focusable="true"
+        [disabled]="loading()"
+        (click)="loadCatalog()"
+      >
+        {{ loading() ? 'Atualizando...' : 'Recarregar' }}
+      </button>
+    </header>
+
+    <main class="content">
+      @if (errorMessage(); as error) {
+        <div class="state-card state-error" role="alert">
+          <p>{{ error }}</p>
+          <p class="hint">Verifique se o backend Spring Boot está rodando na porta 8080.</p>
+        </div>
+      } @else if (loading()) {
+        <div class="state-card">
+          <p>Carregando biblioteca...</p>
+        </div>
+      } @else if (items().length === 0) {
+        <div class="state-card">
+          <p>Nenhum vídeo encontrado na biblioteca.</p>
+          <p class="hint">
+            Coloque arquivos <code>.mp4</code> ou <code>.webm</code> na pasta <code>media/</code>
+            e clique em Recarregar.
+          </p>
+        </div>
+      } @else {
+        <div class="media-grid" role="list">
+          @for (item of items(); track item.id) {
+            <button
+              type="button"
+              class="media-card"
+              role="listitem"
+              data-tv-focusable="true"
+              (click)="playItem(item)"
+            >
+              <span class="badge">{{ item.extension.toUpperCase() }}</span>
+              <strong class="media-title">{{ item.title }}</strong>
+              <span class="media-size">{{ formatBytes(item.sizeBytes) }}</span>
+            </button>
+          }
+        </div>
+      }
+    </main>
+  }
+</div>

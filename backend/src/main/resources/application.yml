@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: stream-tv-backend
+
+server:
+  address: 0.0.0.0
+  port: ${PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+streamtv:
+  media:
+    library-dirs: ${STREAMTV_MEDIA_DIRS:../media}
+    chunk-size-bytes: 1048576
+    allowed-extensions:
+      - mp4
+      - m4v
+      - webm
+      - mkv
+      - mov
+  cors:
+    allowed-origin-patterns:
+      - "*"

@@ -39,7 +39,7 @@ pnpm-debug.log*
 *.ipk
 .webos/
 
-# Mídia local e caches de transcoding/HLS
+# Mídia local e caches de transcoding/HLS (ancorados na raiz)
 *.mp4
 *.mkv
 *.avi
@@ -47,8 +47,8 @@ pnpm-debug.log*
 *.webm
 *.m3u8
 *.m4s
-hls/
-segments/
-media/
-cache/
-tmp/
+/hls/
+/segments/
+/media/
+/cache/
+/tmp/
