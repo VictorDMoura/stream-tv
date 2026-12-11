@@ -1,6 +1,10 @@
 package com.victordmoura.streamtv.media;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,6 +35,7 @@ import org.springframework.stereotype.Service;
 public class SubtitleService {
 
 	private static final Logger log = LoggerFactory.getLogger(SubtitleService.class);
+	private static final Charset WINDOWS_1252 = Charset.forName("windows-1252");
 
 	private final MediaProperties mediaProperties;
 	private final FfmpegProperties ffmpegProperties;
@@ -107,7 +112,7 @@ public class SubtitleService {
 		}
 
 		try {
-			String srtContent = Files.readString(external.filePath(), StandardCharsets.UTF_8);
+			String srtContent = readSubtitleText(external.filePath());
 			String vttContent = srtToWebVttConverter.convert(srtContent);
 			writeCacheAtomically(cachedVtt, vttContent);
 			return new FileSystemResource(cachedVtt);
@@ -245,7 +250,14 @@ public class SubtitleService {
 	private boolean matchesVideoBase(String videoBaseName, String subtitleBaseName) {
 		String lowerVideo = videoBaseName.toLowerCase(Locale.ROOT);
 		String lowerSub = subtitleBaseName.toLowerCase(Locale.ROOT);
-		return lowerSub.equals(lowerVideo) || lowerSub.startsWith(lowerVideo + ".");
+		if (lowerSub.equals(lowerVideo)) {
+			return true;
+		}
+		if (!lowerSub.startsWith(lowerVideo) || lowerSub.length() <= lowerVideo.length()) {
+			return false;
+		}
+		char separator = lowerSub.charAt(lowerVideo.length());
+		return separator == '.' || separator == '-' || separator == '_' || separator == ' ';
 	}
 
 	private String extractExternalLanguage(String videoBaseName, String subtitleBaseName) {
@@ -254,6 +266,20 @@ public class SubtitleService {
 		}
 		String suffix = subtitleBaseName.substring(videoBaseName.length() + 1).trim();
 		return suffix.isEmpty() ? null : suffix;
+	}
+
+	private String readSubtitleText(Path filePath) throws IOException {
+		byte[] bytes = Files.readAllBytes(filePath);
+		try {
+			return StandardCharsets.UTF_8.newDecoder()
+					.onMalformedInput(CodingErrorAction.REPORT)
+					.onUnmappableCharacter(CodingErrorAction.REPORT)
+					.decode(ByteBuffer.wrap(bytes))
+					.toString();
+		}
+		catch (CharacterCodingException ex) {
+			return new String(bytes, WINDOWS_1252);
+		}
 	}
 
 	private String buildExternalLabel(String language, String ext) {

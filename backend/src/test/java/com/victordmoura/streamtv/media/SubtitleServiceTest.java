@@ -51,6 +51,33 @@ class SubtitleServiceTest {
 	}
 
 	@Test
+	void supportsHyphenSeparatedAndWindows1252EncodedExternalSrt(@TempDir Path tempDir) throws Exception {
+		Path library = Files.createDirectory(tempDir.resolve("library"));
+		Path cache = Files.createDirectory(tempDir.resolve("cache"));
+		Path video = Files.writeString(library.resolve("NeoNoir.mkv"), "video");
+		String latin1Srt = "1\r\n00:00:02,000 --> 00:00:05,000\r\nVocê vê tudo — ação!\r\n";
+		Files.write(
+				library.resolve("NeoNoir-pt-BR.srt"),
+				latin1Srt.getBytes(java.nio.charset.Charset.forName("windows-1252"))
+		);
+
+		SubtitleService service = createService(library, cache, (cmd, timeout) ->
+				new ProcessExecutor.ProcessResult(0, "", "", false, false)
+		);
+		MediaAsset asset = assetFor(video.toRealPath());
+
+		List<SubtitleTrack> tracks = service.listSubtitles(asset, MediaProbeInfo.empty());
+		assertThat(tracks).hasSize(1);
+		assertThat(tracks.getFirst().language()).isEqualTo("pt-BR");
+		assertThat(tracks.getFirst().label()).isEqualTo("PT-BR (SRT)");
+
+		Resource vtt = service.resolveWebVtt(asset, MediaProbeInfo.empty(), tracks.getFirst().id());
+		String content = vtt.getContentAsString(StandardCharsets.UTF_8);
+		assertThat(content).startsWith("WEBVTT\n\n");
+		assertThat(content).contains("Você vê tudo — ação!");
+	}
+
+	@Test
 	void extractsEmbeddedTextSubtitleOnceAndRejectsBitmapSubtitles(@TempDir Path tempDir) throws Exception {
 		Path library = Files.createDirectory(tempDir.resolve("library"));
 		Path cache = Files.createDirectory(tempDir.resolve("cache"));
