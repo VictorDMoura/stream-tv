@@ -179,4 +179,41 @@ describe('CinemaPlayer', () => {
     fixture.detectChanges();
     expect(root.querySelector('.overlay-bar')?.classList.contains('overlay-hidden')).toBe(true);
   });
+
+  it('preserves selected subtitle and audio across play/pause without re-fetching details', async () => {
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    fixture.detectChanges();
+
+    const detailsWithoutDefaultSub: MediaDetails = {
+      ...sampleDetails,
+      subtitles: sampleDetails.subtitles.map((s) => ({ ...s, defaultTrack: false })),
+    };
+    httpMock.expectOne('/api/media/vid-1').flush(detailsWithoutDefaultSub);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const video = root.querySelector('video') as HTMLVideoElement;
+
+    // Enable subtitle and switch audio track
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    fixture.detectChanges();
+    expect(root.textContent).toContain('CC: PT-BR (SRT)');
+    expect(root.textContent).toContain('Áudio: Original (ENG)');
+
+    // Dispatch play and pause multiple times
+    video.dispatchEvent(new Event('pause'));
+    fixture.detectChanges();
+    video.dispatchEvent(new Event('play'));
+    fixture.detectChanges();
+    video.dispatchEvent(new Event('pause'));
+    fixture.detectChanges();
+
+    // Must not re-fetch /api/media/vid-1 or reset user selections
+    httpMock.expectNone('/api/media/vid-1');
+    expect(root.textContent).toContain('CC: PT-BR (SRT)');
+    expect(root.textContent).toContain('Áudio: Original (ENG)');
+  });
 });

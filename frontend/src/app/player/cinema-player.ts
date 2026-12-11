@@ -9,6 +9,7 @@ import {
   input,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import type Hls from 'hls.js';
@@ -75,6 +76,31 @@ export class CinemaPlayer {
   private attachedSourceUrl: string | null = null;
   private pendingSeekSeconds: number | null = null;
   private attachSequence = 0;
+  private isApplyingTrackMode = false;
+  private listenedTextTracks: TextTrackList | null = null;
+
+  private readonly onNativeTextTracksChange = (): void => {
+    if (this.isApplyingTrackMode) {
+      return;
+    }
+    const video = this.videoPlayer()?.nativeElement;
+    if (!video?.textTracks) {
+      return;
+    }
+    const tracks = this.selectableSubtitles();
+    let showingIndex = -1;
+    for (let i = 0; i < video.textTracks.length; i++) {
+      if (video.textTracks[i].mode === 'showing') {
+        showingIndex = i;
+        break;
+      }
+    }
+    const nextId =
+      showingIndex >= 0 && showingIndex < tracks.length ? tracks[showingIndex].id : null;
+    if (this.selectedSubtitleId() !== nextId) {
+      this.selectedSubtitleId.set(nextId);
+    }
+  };
 
   protected readonly directStreamUrl = computed(() =>
     this.mediaService.getStreamUrl(this.media().id),
@@ -123,11 +149,14 @@ export class CinemaPlayer {
     this.destroyRef.onDestroy(() => {
       this.clearHideTimer();
       this.destroyHls();
+      this.detachTextTracksListener();
     });
 
     effect((onCleanup) => {
-      const current = this.media();
-      const sub = this.mediaService.getMediaDetails(current.id).subscribe({
+      const mediaId = this.media().id;
+      untracked(() => this.revealControls());
+
+      const sub = this.mediaService.getMediaDetails(mediaId).subscribe({
         next: (mediaDetails) => {
           this.details.set(mediaDetails);
           const defaultAudio =
@@ -143,7 +172,6 @@ export class CinemaPlayer {
           this.selectedSubtitleId.set(null);
         },
       });
-      this.revealControls();
       onCleanup(() => sub.unsubscribe());
     });
 
@@ -166,9 +194,18 @@ export class CinemaPlayer {
         if (!video?.textTracks) {
           return;
         }
+        this.ensureTextTracksListener(video.textTracks);
         const activeIndex = activeId ? tracks.findIndex((t) => t.id === activeId) : -1;
-        for (let i = 0; i < video.textTracks.length; i++) {
-          video.textTracks[i].mode = i === activeIndex ? 'showing' : 'hidden';
+        this.isApplyingTrackMode = true;
+        try {
+          for (let i = 0; i < video.textTracks.length; i++) {
+            const desiredMode: TextTrackMode = i === activeIndex ? 'showing' : 'disabled';
+            if (video.textTracks[i].mode !== desiredMode) {
+              video.textTracks[i].mode = desiredMode;
+            }
+          }
+        } finally {
+          this.isApplyingTrackMode = false;
         }
       },
     });
@@ -250,6 +287,7 @@ export class CinemaPlayer {
     this.clearHideTimer();
     this.exitFullscreen();
     this.destroyHls();
+    this.detachTextTracksListener();
     const video = this.videoPlayer()?.nativeElement;
     if (video && typeof video.pause === 'function') {
       video.pause();
@@ -416,6 +454,27 @@ export class CinemaPlayer {
       this.hlsInstance = null;
     }
     this.attachedSourceUrl = null;
+  }
+
+  private ensureTextTracksListener(textTracks: TextTrackList): void {
+    if (this.listenedTextTracks === textTracks) {
+      return;
+    }
+    this.detachTextTracksListener();
+    if (typeof textTracks.addEventListener === 'function') {
+      textTracks.addEventListener('change', this.onNativeTextTracksChange);
+      this.listenedTextTracks = textTracks;
+    }
+  }
+
+  private detachTextTracksListener(): void {
+    if (
+      this.listenedTextTracks &&
+      typeof this.listenedTextTracks.removeEventListener === 'function'
+    ) {
+      this.listenedTextTracks.removeEventListener('change', this.onNativeTextTracksChange);
+    }
+    this.listenedTextTracks = null;
   }
 
   private formatAudioLabel(track: AudioTrack): string {
