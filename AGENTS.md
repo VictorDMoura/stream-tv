@@ -40,9 +40,9 @@ Este monorepo implementa um servidor de streaming de vídeo sob demanda (VOD) em
 
 - **Fonte da verdade:** consulte sempre os arquivos de build e configuração de cada módulo (ex.: `pom.xml`/`build.gradle`, `package.json`, manifestos webOS) para descobrir versões, dependências e comandos reais — nunca deduza versões de memória.
 - **Fluxo Git e Pull Requests:**
-  - `main` é a única branch permanente do repositório; nunca commitar ou fazer push diretamente na `main`.
-  - Toda nova funcionalidade, correção ou alteração deve ser feita em uma branch dedicada criada a partir da `main` atualizada (ex.: `feat/...`, `fix/...`, `chore/...`, `docs/...`) e integrada via **Pull Request** com os checks automatizados aprovados.
-  - Nunca executar `git push` sem confirmação explícita do usuário e nunca burlar os hooks de qualidade (`--no-verify`).
+  - `main` é a única branch permanente do repositório; **nunca** commitar ou executar `git push` diretamente na `main`.
+  - Toda nova funcionalidade, correção ou alteração deve ser feita em uma branch dedicada criada a partir da `main` atualizada (ex.: `feat/...`, `fix/...`, `chore/...`, `docs/...`), validada com linters, build e testes, e enviada para a branch dedicada com **abertura direta do Pull Request** para a `main`.
+  - Nunca burlar os hooks de qualidade (`--no-verify`).
 - **Verificação proporcional à mudança:**
   - Alterações de regras de negócio, contratos HTTP, streaming por Range ou segurança de caminhos exigem testes automatizados cobrindo casos normais e de borda (ex.: tentativa de escape de diretório, ranges inválidos, mídia inexistente).
   - Antes de concluir uma tarefa, valide os linters, o build e os testes do(s) módulo(s) afetado(s).

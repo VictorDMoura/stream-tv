@@ -3,17 +3,22 @@
   class="cinema-root"
   aria-label="Player de vídeo em modo cinema"
   (pointermove)="revealControls()"
+  (contextmenu)="blockContextMenu($event)"
 >
   <video
     #videoPlayer
     class="cinema-video"
-    [src]="streamUrl()"
     crossorigin="anonymous"
     controls
+    controlsList="nodownload noremoteplayback noplaybackrate"
+    disablePictureInPicture
+    disableRemotePlayback
     autoplay
     playsinline
+    (canplay)="onCanPlay()"
     (play)="onPlay()"
     (pause)="onPause()"
+    (contextmenu)="blockContextMenu($event)"
   >
     @for (track of selectableSubtitles(); track track.id) {
       <track
@@ -21,10 +26,15 @@
         [src]="subtitleUrl(track.id)"
         [srclang]="track.language || 'und'"
         [label]="track.label"
-        [default]="selectedSubtitleId() === track.id"
       />
     }
   </video>
+
+  @if (statusMessage(); as status) {
+    <div class="status-pill" role="status" aria-live="polite">
+      {{ status }}
+    </div>
+  }
 
   <header class="overlay-bar" [class.overlay-hidden]="!controlsVisible()">
     <button
@@ -51,9 +61,6 @@
         @if (details()?.videoCodec; as codec) {
           <span>{{ codec.toUpperCase() }}</span>
         }
-        @if (audioCountLabel(); as audioLabel) {
-          <span>{{ audioLabel }}</span>
-        }
       </div>
     </div>
 
@@ -68,6 +75,19 @@
         <span class="color-dot dot-red" aria-hidden="true"></span>
         Ocultar barra
       </button>
+
+      @if (audioTracks().length > 1) {
+        <button
+          type="button"
+          class="cinema-btn"
+          data-tv-focusable="true"
+          (click)="cycleAudioTrack()"
+          (focus)="revealControls()"
+        >
+          <span class="color-dot dot-green" aria-hidden="true"></span>
+          Áudio: {{ activeAudioLabel() }}
+        </button>
+      }
 
       @if (selectableSubtitles().length > 0) {
         <button

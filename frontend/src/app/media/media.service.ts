@@ -35,6 +35,10 @@ export class MediaService {
     return `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(id)}/stream`;
   }
 
+  getHlsPlaylistUrl(mediaId: string, audioIndex: number): string {
+    return `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(mediaId)}/hls/${audioIndex}/index.m3u8`;
+  }
+
   getSubtitleUrl(mediaId: string, trackId: string): string {
     return `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(mediaId)}/subtitles/${encodeURIComponent(trackId)}`;
   }

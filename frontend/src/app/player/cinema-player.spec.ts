@@ -82,7 +82,7 @@ describe('CinemaPlayer', () => {
     httpMock.verify();
   });
 
-  it('loads metadata, renders text-only WebVTT tracks, and cycles subtitles', async () => {
+  it('loads metadata, renders subtitles and dual audio selector, and hardens video element', async () => {
     const fixture = TestBed.createComponent(CinemaPlayer);
     fixture.componentRef.setInput('media', sampleItem);
     fixture.detectChanges();
@@ -94,12 +94,21 @@ describe('CinemaPlayer', () => {
     fixture.detectChanges();
 
     const root = fixture.nativeElement as HTMLElement;
+    const video = root.querySelector('video') as HTMLVideoElement;
+    expect(video.getAttribute('controlsList')).toContain('nodownload');
+    expect(video.getAttribute('controlsList')).toContain('noremoteplayback');
+    expect(video.hasAttribute('disablePictureInPicture')).toBe(true);
+
+    const contextEvent = new MouseEvent('contextmenu', { cancelable: true });
+    video.dispatchEvent(contextEvent);
+    expect(contextEvent.defaultPrevented).toBe(true);
+
     const tracks = root.querySelectorAll('track');
     expect(tracks.length).toBe(1);
     expect(tracks[0].getAttribute('src')).toBe('/api/media/vid-1/subtitles/ext-1');
     expect(root.textContent).toContain('1080p');
     expect(root.textContent).toContain('2h 02m');
-    expect(root.textContent).toContain('2 áudios');
+    expect(root.textContent).toContain('Áudio: Dublado (POR)');
     expect(root.textContent).toContain('CC: PT-BR (SRT)');
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
@@ -107,7 +116,7 @@ describe('CinemaPlayer', () => {
     expect(root.textContent).toContain('CC: Desativada');
   });
 
-  it('requests fullscreen using standard or webkit fallback and emits closed on Back key', async () => {
+  it('requests fullscreen with webkit fallback and emits closed on Back key', async () => {
     const fixture = TestBed.createComponent(CinemaPlayer);
     fixture.componentRef.setInput('media', sampleItem);
     const closedSpy = vi.fn();
@@ -134,7 +143,7 @@ describe('CinemaPlayer', () => {
     expect(closedSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('handles LG webOS color buttons (Red, Yellow, Blue)', async () => {
+  it('handles LG webOS color buttons (Red, Green, Yellow, Blue)', async () => {
     const fixture = TestBed.createComponent(CinemaPlayer);
     fixture.componentRef.setInput('media', sampleItem);
     fixture.detectChanges();
@@ -151,6 +160,11 @@ describe('CinemaPlayer', () => {
       configurable: true,
     });
 
+    // Green (keyCode 404) cycles Dual Audio track
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ColorF1Green', keyCode: 404 }));
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Áudio: Original (ENG)');
+
     // Yellow (keyCode 405) cycles subtitle
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ColorF2Yellow', keyCode: 405 }));
     fixture.detectChanges();
@@ -164,5 +178,42 @@ describe('CinemaPlayer', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ColorF0Red', keyCode: 403 }));
     fixture.detectChanges();
     expect(root.querySelector('.overlay-bar')?.classList.contains('overlay-hidden')).toBe(true);
+  });
+
+  it('preserves selected subtitle and audio across play/pause without re-fetching details', async () => {
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    fixture.detectChanges();
+
+    const detailsWithoutDefaultSub: MediaDetails = {
+      ...sampleDetails,
+      subtitles: sampleDetails.subtitles.map((s) => ({ ...s, defaultTrack: false })),
+    };
+    httpMock.expectOne('/api/media/vid-1').flush(detailsWithoutDefaultSub);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const video = root.querySelector('video') as HTMLVideoElement;
+
+    // Enable subtitle and switch audio track
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    fixture.detectChanges();
+    expect(root.textContent).toContain('CC: PT-BR (SRT)');
+    expect(root.textContent).toContain('Áudio: Original (ENG)');
+
+    // Dispatch play and pause multiple times
+    video.dispatchEvent(new Event('pause'));
+    fixture.detectChanges();
+    video.dispatchEvent(new Event('play'));
+    fixture.detectChanges();
+    video.dispatchEvent(new Event('pause'));
+    fixture.detectChanges();
+
+    // Must not re-fetch /api/media/vid-1 or reset user selections
+    httpMock.expectNone('/api/media/vid-1');
+    expect(root.textContent).toContain('CC: PT-BR (SRT)');
+    expect(root.textContent).toContain('Áudio: Original (ENG)');
   });
 });

@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { vi } from 'vitest';
 import { App } from './app';
 import { MediaDetails, MediaItem } from './media/media.models';
 
@@ -77,7 +78,9 @@ describe('App', () => {
 
     const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
     expect(video).toBeTruthy();
-    expect(video.getAttribute('src')).toBe('/api/media/abc123/stream');
+    await vi.waitFor(() => {
+      expect(video.getAttribute('src')).toBe('/api/media/abc123/stream');
+    });
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     fixture.detectChanges();
