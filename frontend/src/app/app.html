@@ -1,27 +1,6 @@
 <div class="shell">
   @if (selectedItem(); as active) {
-    <section class="player-screen" aria-label="Player de vídeo">
-      <header class="player-bar">
-        <button type="button" class="tv-button" data-tv-focusable="true" (click)="closePlayer()">
-          ← Voltar ao catálogo
-        </button>
-        <div class="player-meta">
-          <h1>{{ active.title }}</h1>
-          <span>{{ active.extension.toUpperCase() }} · {{ formatBytes(active.sizeBytes) }}</span>
-        </div>
-      </header>
-
-      <div class="video-stage">
-        <video
-          #videoPlayer
-          class="video-element"
-          [src]="activeStreamUrl()"
-          controls
-          autoplay
-          playsinline
-        ></video>
-      </div>
-    </section>
+    <app-cinema-player [media]="active" (closed)="closePlayer()" />
   } @else {
     <header class="topbar">
       <div class="brand">
@@ -70,7 +49,7 @@
             >
               <span class="badge">{{ item.extension.toUpperCase() }}</span>
               <strong class="media-title">{{ item.title }}</strong>
-              <span class="media-size">{{ formatBytes(item.sizeBytes) }}</span>
+              <span class="media-size">{{ item.sizeBytes | fileSize }}</span>
             </button>
           }
         </div>
