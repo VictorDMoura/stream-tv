@@ -79,7 +79,7 @@ class MediaProbeServiceTest {
 			return new ProcessExecutor.ProcessResult(0, SAMPLE_FFPROBE_JSON, "", false, false);
 		};
 
-		FfmpegProperties props = new FfmpegProperties("ffmpeg", "ffprobe", "cache", 15, 60);
+		FfmpegProperties props = new FfmpegProperties("ffmpeg", "ffprobe", "cache", 15, 60, 4, 20, 30);
 		MediaProbeService service = new MediaProbeService(props, stubExecutor, JsonMapper.builder().build());
 
 		MediaAsset asset = sampleAsset();
@@ -112,7 +112,7 @@ class MediaProbeServiceTest {
 		ProcessExecutor missingExecutor = (command, timeout) ->
 				new ProcessExecutor.ProcessResult(-1, "", "not found", false, true);
 
-		FfmpegProperties props = new FfmpegProperties("ffmpeg", "ffprobe", "cache", 15, 60);
+		FfmpegProperties props = new FfmpegProperties("ffmpeg", "ffprobe", "cache", 15, 60, 4, 20, 30);
 		MediaProbeService service = new MediaProbeService(props, missingExecutor, JsonMapper.builder().build());
 
 		MediaProbeInfo info = service.probe(sampleAsset());

@@ -28,6 +28,9 @@ streamtv:
     cache-dir: ${STREAMTV_CACHE_DIR:../cache}
     probe-timeout-seconds: 15
     subtitle-timeout-seconds: 60
+    hls-segment-seconds: 4
+    hls-startup-timeout-seconds: 20
+    hls-session-idle-minutes: 30
   cors:
     allowed-origin-patterns:
       - "*"

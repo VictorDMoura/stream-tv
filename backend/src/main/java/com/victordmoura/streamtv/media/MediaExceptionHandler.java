@@ -1,5 +1,8 @@
 package com.victordmoura.streamtv.media;
 
+import com.victordmoura.streamtv.hls.AudioTrackNotFoundException;
+import com.victordmoura.streamtv.hls.HlsSegmentNotFoundException;
+import com.victordmoura.streamtv.hls.HlsUnavailableException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -37,6 +40,36 @@ public class MediaExceptionHandler extends ResponseEntityExceptionHandler {
 		);
 		problem.setTitle("Subtitle Unavailable");
 		problem.setProperty("code", "SUBTITLE_UNAVAILABLE");
+		return problem;
+	}
+
+	@ExceptionHandler(AudioTrackNotFoundException.class)
+	public ProblemDetail handleAudioNotFound(AudioTrackNotFoundException ex) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+				HttpStatus.NOT_FOUND, "Audio track not found"
+		);
+		problem.setTitle("Audio Track Not Found");
+		problem.setProperty("code", "AUDIO_TRACK_NOT_FOUND");
+		return problem;
+	}
+
+	@ExceptionHandler(HlsSegmentNotFoundException.class)
+	public ProblemDetail handleHlsSegmentNotFound(HlsSegmentNotFoundException ex) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+				HttpStatus.NOT_FOUND, "HLS segment not found"
+		);
+		problem.setTitle("HLS Segment Not Found");
+		problem.setProperty("code", "HLS_SEGMENT_NOT_FOUND");
+		return problem;
+	}
+
+	@ExceptionHandler(HlsUnavailableException.class)
+	public ProblemDetail handleHlsUnavailable(HlsUnavailableException ex) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+				HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage()
+		);
+		problem.setTitle("HLS Stream Unavailable");
+		problem.setProperty("code", "HLS_UNAVAILABLE");
 		return problem;
 	}
 

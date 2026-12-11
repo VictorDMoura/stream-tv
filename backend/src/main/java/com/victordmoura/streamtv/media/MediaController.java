@@ -63,6 +63,7 @@ public class MediaController {
 		return switch (payload) {
 			case MediaStreamService.FullStream full -> ResponseEntity.ok()
 					.header(HttpHeaders.ACCEPT_RANGES, "bytes")
+					.header(HttpHeaders.CONTENT_DISPOSITION, "inline")
 					.contentType(full.mediaType())
 					.contentLength(full.contentLength())
 					.body(full.resource());
@@ -70,6 +71,7 @@ public class MediaController {
 					.status(HttpStatus.PARTIAL_CONTENT)
 					.header(HttpHeaders.ACCEPT_RANGES, "bytes")
 					.header(HttpHeaders.CONTENT_RANGE, partial.contentRangeHeader())
+					.header(HttpHeaders.CONTENT_DISPOSITION, "inline")
 					.contentType(partial.mediaType())
 					.contentLength(partial.contentLength())
 					.body(partial.resource());

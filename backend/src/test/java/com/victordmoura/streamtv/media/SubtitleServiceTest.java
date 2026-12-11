@@ -102,7 +102,7 @@ class SubtitleServiceTest {
 				List.of(library.toString()), 1024, Set.of("mp4", "mkv")
 		);
 		FfmpegProperties ffmpegProps = new FfmpegProperties(
-				"ffmpeg", "ffprobe", cache.toString(), 15, 60
+				"ffmpeg", "ffprobe", cache.toString(), 15, 60, 4, 20, 30
 		);
 		return new SubtitleService(
 				mediaProps,

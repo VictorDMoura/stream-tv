@@ -14,7 +14,10 @@ public record FfmpegProperties(
 		@NotBlank String ffprobePath,
 		@NotBlank String cacheDir,
 		@Min(1) long probeTimeoutSeconds,
-		@Min(1) long subtitleTimeoutSeconds
+		@Min(1) long subtitleTimeoutSeconds,
+		@Min(2) int hlsSegmentSeconds,
+		@Min(1) long hlsStartupTimeoutSeconds,
+		@Min(1) long hlsSessionIdleMinutes
 ) {
 	public FfmpegProperties {
 		ffmpegPath = (ffmpegPath == null || ffmpegPath.isBlank()) ? "ffmpeg" : ffmpegPath;
@@ -22,6 +25,9 @@ public record FfmpegProperties(
 		cacheDir = (cacheDir == null || cacheDir.isBlank()) ? "../cache" : cacheDir;
 		probeTimeoutSeconds = probeTimeoutSeconds <= 0 ? 15L : probeTimeoutSeconds;
 		subtitleTimeoutSeconds = subtitleTimeoutSeconds <= 0 ? 60L : subtitleTimeoutSeconds;
+		hlsSegmentSeconds = hlsSegmentSeconds < 2 ? 4 : hlsSegmentSeconds;
+		hlsStartupTimeoutSeconds = hlsStartupTimeoutSeconds <= 0 ? 20L : hlsStartupTimeoutSeconds;
+		hlsSessionIdleMinutes = hlsSessionIdleMinutes <= 0 ? 30L : hlsSessionIdleMinutes;
 	}
 
 	public Path cacheDirPath() {
