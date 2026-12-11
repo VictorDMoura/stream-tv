@@ -20,7 +20,9 @@ class MediaCatalogServiceTest {
 		Files.writeString(tempDir.resolve("Alpha.Clip.webm"), "webm-content");
 		Files.writeString(tempDir.resolve("notes.txt"), "ignore-me");
 
-		MediaProperties properties = new MediaProperties(List.of(tempDir), 1024, Set.of("mp4", "webm"));
+		MediaProperties properties = new MediaProperties(
+				List.of(tempDir.toString()), 1024, Set.of("mp4", "webm")
+		);
 		MediaCatalogService service = new MediaCatalogService(properties, new PathSecurityValidator());
 
 		List<MediaItem> firstScan = service.listMedia();
@@ -36,7 +38,9 @@ class MediaCatalogServiceTest {
 	@Test
 	void rejectsUnknownOrTraversalIds(@TempDir Path tempDir) throws Exception {
 		Files.writeString(tempDir.resolve("sample.mp4"), "video");
-		MediaProperties properties = new MediaProperties(List.of(tempDir), 1024, Set.of("mp4"));
+		MediaProperties properties = new MediaProperties(
+				List.of(tempDir.toString()), 1024, Set.of("mp4")
+		);
 		MediaCatalogService service = new MediaCatalogService(properties, new PathSecurityValidator());
 
 		assertThatThrownBy(() -> service.resolveAsset("../sample.mp4"))

@@ -22,6 +22,12 @@ streamtv:
       - webm
       - mkv
       - mov
+  ffmpeg:
+    ffmpeg-path: ${STREAMTV_FFMPEG_PATH:ffmpeg}
+    ffprobe-path: ${STREAMTV_FFPROBE_PATH:ffprobe}
+    cache-dir: ${STREAMTV_CACHE_DIR:../cache}
+    probe-timeout-seconds: 15
+    subtitle-timeout-seconds: 60
   cors:
     allowed-origin-patterns:
       - "*"

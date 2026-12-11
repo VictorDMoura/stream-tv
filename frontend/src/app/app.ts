@@ -1,23 +1,17 @@
-import {
-  Component,
-  ElementRef,
-  HostListener,
-  OnInit,
-  computed,
-  inject,
-  signal,
-  viewChild,
-} from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { FileSizePipe } from './media/file-size.pipe';
 import { MediaItem } from './media/media.models';
 import { MediaService } from './media/media.service';
-
-const WEBOS_BACK_KEY_CODE = 461;
-const SEEK_STEP_SECONDS = 10;
+import { CinemaPlayer } from './player/cinema-player';
 
 @Component({
   selector: 'app-root',
+  imports: [CinemaPlayer, FileSizePipe],
   styleUrl: './app.scss',
   templateUrl: './app.html',
+  host: {
+    '(window:keydown)': 'handleCatalogKey($event)',
+  },
 })
 export class App implements OnInit {
   private readonly mediaService = inject(MediaService);
@@ -26,13 +20,6 @@ export class App implements OnInit {
   protected readonly loading = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly selectedItem = signal<MediaItem | null>(null);
-
-  protected readonly videoPlayer = viewChild<ElementRef<HTMLVideoElement>>('videoPlayer');
-
-  protected readonly activeStreamUrl = computed(() => {
-    const current = this.selectedItem();
-    return current ? this.mediaService.getStreamUrl(current.id) : null;
-  });
 
   ngOnInit(): void {
     this.loadCatalog();
@@ -59,57 +46,11 @@ export class App implements OnInit {
   }
 
   protected closePlayer(): void {
-    const video = this.videoPlayer()?.nativeElement;
-    if (video) {
-      video.pause();
-    }
     this.selectedItem.set(null);
   }
 
-  protected formatBytes(bytes: number): string {
-    if (bytes < 1024) {
-      return `${bytes} B`;
-    }
-    const units = ['KB', 'MB', 'GB', 'TB'];
-    let value = bytes / 1024;
-    let unitIndex = 0;
-    while (value >= 1024 && unitIndex < units.length - 1) {
-      value /= 1024;
-      unitIndex++;
-    }
-    return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unitIndex]}`;
-  }
-
-  @HostListener('window:keydown', ['$event'])
-  protected handleRemoteKey(event: KeyboardEvent): void {
-    const isBackKey =
-      event.key === 'Escape' ||
-      event.key === 'Backspace' ||
-      event.key === 'GoBack' ||
-      event.keyCode === WEBOS_BACK_KEY_CODE;
-
+  protected handleCatalogKey(event: KeyboardEvent): void {
     if (this.selectedItem()) {
-      if (isBackKey) {
-        event.preventDefault();
-        this.closePlayer();
-        return;
-      }
-
-      const video = this.videoPlayer()?.nativeElement;
-      if (!video) {
-        return;
-      }
-
-      if (event.key === 'ArrowRight') {
-        event.preventDefault();
-        video.currentTime = Math.min(
-          video.duration || Infinity,
-          video.currentTime + SEEK_STEP_SECONDS,
-        );
-      } else if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        video.currentTime = Math.max(0, video.currentTime - SEEK_STEP_SECONDS);
-      }
       return;
     }
 

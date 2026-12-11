@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { MediaItem } from './media.models';
+import { MediaDetails, MediaItem } from './media.models';
 
 const API_BASE_STORAGE_KEY = 'streamtv.apiBaseUrl';
 
@@ -25,7 +25,17 @@ export class MediaService {
     return this.http.get<MediaItem[]>(`${this.getApiBaseUrl()}/api/media`);
   }
 
+  getMediaDetails(id: string): Observable<MediaDetails> {
+    return this.http.get<MediaDetails>(
+      `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(id)}`,
+    );
+  }
+
   getStreamUrl(id: string): string {
     return `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(id)}/stream`;
+  }
+
+  getSubtitleUrl(mediaId: string, trackId: string): string {
+    return `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(mediaId)}/subtitles/${encodeURIComponent(trackId)}`;
   }
 }

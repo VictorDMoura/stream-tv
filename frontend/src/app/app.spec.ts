@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { App } from './app';
-import { MediaItem } from './media/media.models';
+import { MediaDetails, MediaItem } from './media/media.models';
 
 describe('App', () => {
   let httpMock: HttpTestingController;
@@ -18,6 +18,17 @@ describe('App', () => {
       lastModified: '2026-12-11T10:00:00Z',
     },
   ];
+
+  const sampleDetails: MediaDetails = {
+    ...sampleMedia[0],
+    durationSeconds: 3600,
+    width: 1920,
+    height: 1080,
+    videoCodec: 'h264',
+    pixelFormat: 'yuv420p',
+    audioTracks: [],
+    subtitles: [],
+  };
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -48,7 +59,7 @@ describe('App', () => {
     expect(compiled.querySelector('.media-size')?.textContent).toContain('2.00 MB');
   });
 
-  it('opens video player with stream URL and closes on remote Back key', async () => {
+  it('opens cinema player with stream URL and closes on remote Back key', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     httpMock.expectOne('/api/media').flush(sampleMedia);
@@ -58,6 +69,10 @@ describe('App', () => {
 
     const card = fixture.nativeElement.querySelector('.media-card') as HTMLButtonElement;
     card.click();
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/abc123').flush(sampleDetails);
+    await fixture.whenStable();
     fixture.detectChanges();
 
     const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;

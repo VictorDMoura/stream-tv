@@ -1,0 +1,97 @@
+<section
+  #playerContainer
+  class="cinema-root"
+  aria-label="Player de vídeo em modo cinema"
+  (pointermove)="revealControls()"
+>
+  <video
+    #videoPlayer
+    class="cinema-video"
+    [src]="streamUrl()"
+    crossorigin="anonymous"
+    controls
+    autoplay
+    playsinline
+    (play)="onPlay()"
+    (pause)="onPause()"
+  >
+    @for (track of selectableSubtitles(); track track.id) {
+      <track
+        kind="subtitles"
+        [src]="subtitleUrl(track.id)"
+        [srclang]="track.language || 'und'"
+        [label]="track.label"
+        [default]="selectedSubtitleId() === track.id"
+      />
+    }
+  </video>
+
+  <header class="overlay-bar" [class.overlay-hidden]="!controlsVisible()">
+    <button
+      type="button"
+      class="cinema-btn"
+      data-tv-focusable="true"
+      (click)="closePlayer()"
+      (focus)="revealControls()"
+    >
+      ← Voltar
+    </button>
+
+    <div class="meta">
+      <h1>{{ media().title }}</h1>
+      <div class="pills">
+        <span>{{ media().extension.toUpperCase() }}</span>
+        <span>{{ media().sizeBytes | fileSize }}</span>
+        @if (resolutionBadge(); as res) {
+          <span>{{ res }}</span>
+        }
+        @if (details()?.durationSeconds | duration; as dur) {
+          <span>{{ dur }}</span>
+        }
+        @if (details()?.videoCodec; as codec) {
+          <span>{{ codec.toUpperCase() }}</span>
+        }
+        @if (audioCountLabel(); as audioLabel) {
+          <span>{{ audioLabel }}</span>
+        }
+      </div>
+    </div>
+
+    <div class="actions">
+      <button
+        type="button"
+        class="cinema-btn"
+        data-tv-focusable="true"
+        (click)="toggleControls()"
+        (focus)="revealControls()"
+      >
+        <span class="color-dot dot-red" aria-hidden="true"></span>
+        Ocultar barra
+      </button>
+
+      @if (selectableSubtitles().length > 0) {
+        <button
+          type="button"
+          class="cinema-btn"
+          data-tv-focusable="true"
+          (click)="cycleSubtitle()"
+          (focus)="revealControls()"
+        >
+          <span class="color-dot dot-yellow" aria-hidden="true"></span>
+          CC: {{ activeSubtitleLabel() }}
+        </button>
+      }
+
+      <button
+        type="button"
+        class="cinema-btn cinema-btn-primary"
+        data-tv-focusable="true"
+        (click)="toggleFullscreen()"
+        (focus)="revealControls()"
+      >
+        <span class="color-dot dot-blue" aria-hidden="true"></span>
+        {{ isFullscreen() ? 'Sair da tela cheia' : 'Tela cheia' }}
+      </button>
+    </div>
+  </header>
+</section>

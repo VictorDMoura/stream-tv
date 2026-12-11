@@ -64,7 +64,7 @@ public class MediaCatalogService {
 
 	private List<Path> resolveConfiguredRoots() {
 		List<Path> roots = new ArrayList<>();
-		for (Path configuredRoot : properties.libraryDirs()) {
+		for (Path configuredRoot : properties.libraryDirPaths()) {
 			pathSecurityValidator.resolveRealRoot(configuredRoot).ifPresent(roots::add);
 		}
 		return roots;
@@ -72,7 +72,7 @@ public class MediaCatalogService {
 
 	private Map<String, MediaAsset> scanLibrary() {
 		Map<String, MediaAsset> catalog = new LinkedHashMap<>();
-		List<Path> configuredDirs = properties.libraryDirs();
+		List<Path> configuredDirs = properties.libraryDirPaths();
 
 		for (int rootIndex = 0; rootIndex < configuredDirs.size(); rootIndex++) {
 			Optional<Path> maybeRoot = pathSecurityValidator.resolveRealRoot(configuredDirs.get(rootIndex));
