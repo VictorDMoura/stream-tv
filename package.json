@@ -1,0 +1,14 @@
+{
+  "name": "stream-tv",
+  "private": true,
+  "description": "Monorepo root tooling (Husky pre-commit hooks and workspace lint scripts)",
+  "scripts": {
+    "prepare": "husky",
+    "lint:frontend": "npm --prefix frontend run lint && npm --prefix frontend run format:check",
+    "lint:backend": "node scripts/run-backend-checkstyle.mjs",
+    "lint": "npm run lint:backend && npm run lint:frontend"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7"
+  }
+}

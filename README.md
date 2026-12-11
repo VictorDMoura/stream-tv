@@ -32,14 +32,30 @@ stream-tv/
    ```
 4. Acesse no PC em `http://localhost:4200` ou pelo navegador da TV LG em `http://<IP-DO-PC>:4200`.
 
-## Testes
+## Qualidade, Lint e Testes
+
+Na primeira vez após clonar o repositório, instale as ferramentas da raiz para ativar o hook `pre-commit` do **Husky**:
 
 ```powershell
-# Backend
-cd backend
-.\mvnw.cmd test
-
-# Frontend
-cd frontend
-npm test -- --watch=false
+npm install
 ```
+
+Comandos de verificação:
+
+```powershell
+# Todos os linters do monorepo (Checkstyle + ESLint + Prettier)
+npm run lint
+
+# Backend (compila, roda testes e Checkstyle)
+cd backend
+.\mvnw.cmd verify
+
+# Frontend (ESLint, Prettier, testes e build)
+cd frontend
+npm run lint
+npm run format:check
+npm test -- --watch=false
+npm run build
+```
+
+Ao abrir um Pull Request no GitHub, o workflow [ci.yml](.github/workflows/ci.yml) executa automaticamente todos esses checks de backend e frontend.
