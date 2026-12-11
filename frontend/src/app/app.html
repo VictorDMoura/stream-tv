@@ -2,12 +2,7 @@
   @if (selectedItem(); as active) {
     <section class="player-screen" aria-label="Player de vídeo">
       <header class="player-bar">
-        <button
-          type="button"
-          class="tv-button"
-          data-tv-focusable="true"
-          (click)="closePlayer()"
-        >
+        <button type="button" class="tv-button" data-tv-focusable="true" (click)="closePlayer()">
           ← Voltar ao catálogo
         </button>
         <div class="player-meta">

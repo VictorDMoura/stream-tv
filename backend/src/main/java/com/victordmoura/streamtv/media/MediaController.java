@@ -48,7 +48,8 @@ public class MediaController {
 					.contentType(full.mediaType())
 					.contentLength(full.contentLength())
 					.body(full.resource());
-			case MediaStreamService.PartialStream partial -> ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
+			case MediaStreamService.PartialStream partial -> ResponseEntity
+					.status(HttpStatus.PARTIAL_CONTENT)
 					.header(HttpHeaders.ACCEPT_RANGES, "bytes")
 					.header(HttpHeaders.CONTENT_RANGE, partial.contentRangeHeader())
 					.contentType(partial.mediaType())

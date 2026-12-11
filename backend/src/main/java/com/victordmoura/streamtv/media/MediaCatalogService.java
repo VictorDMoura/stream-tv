@@ -116,7 +116,9 @@ public class MediaCatalogService {
 			String title = formatTitle(fileName);
 			String contentType = resolveContentType(realFile, extension);
 
-			MediaItem item = new MediaItem(id, title, fileName, contentType, sizeBytes, extension, lastModified);
+			MediaItem item = new MediaItem(
+					id, title, fileName, contentType, sizeBytes, extension, lastModified
+			);
 			catalog.put(id, new MediaAsset(item, realFile));
 		}
 		catch (IOException ex) {

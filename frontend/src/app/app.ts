@@ -1,4 +1,13 @@
-import { Component, ElementRef, HostListener, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { MediaItem } from './media/media.models';
 import { MediaService } from './media/media.service';
 
@@ -93,7 +102,10 @@ export class App implements OnInit {
 
       if (event.key === 'ArrowRight') {
         event.preventDefault();
-        video.currentTime = Math.min(video.duration || Infinity, video.currentTime + SEEK_STEP_SECONDS);
+        video.currentTime = Math.min(
+          video.duration || Infinity,
+          video.currentTime + SEEK_STEP_SECONDS,
+        );
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault();
         video.currentTime = Math.max(0, video.currentTime - SEEK_STEP_SECONDS);
@@ -110,16 +122,14 @@ export class App implements OnInit {
 
   private moveFocus(direction: 1 | -1): void {
     const focusables = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-tv-focusable="true"]')
+      document.querySelectorAll<HTMLElement>('[data-tv-focusable="true"]'),
     );
     if (focusables.length === 0) {
       return;
     }
     const currentIndex = focusables.indexOf(document.activeElement as HTMLElement);
     const nextIndex =
-      currentIndex === -1
-        ? 0
-        : (currentIndex + direction + focusables.length) % focusables.length;
+      currentIndex === -1 ? 0 : (currentIndex + direction + focusables.length) % focusables.length;
     focusables[nextIndex].focus();
   }
 }
