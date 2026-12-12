@@ -86,6 +86,7 @@ New-NetFirewallRule -DisplayName "Stream TV (8080)" -Direction Inbound -Protocol
 
 # Attach the live dashboard anytime while the server is running
 .\scripts\windows\dashboard.ps1
+# (Or double-click scripts\windows\open-dashboard.cmd from File Explorer)
 
 # Check quick status (PID, health, RAM, TV URL)
 .\scripts\windows\status-background.ps1

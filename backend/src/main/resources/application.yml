@@ -18,7 +18,7 @@ management:
 streamtv:
   media:
     library-dirs: ${STREAMTV_MEDIA_DIRS:../media}
-    chunk-size-bytes: 1048576
+    chunk-size-bytes: ${STREAMTV_CHUNK_SIZE_BYTES:4194304}
     allowed-extensions:
       - mp4
       - m4v

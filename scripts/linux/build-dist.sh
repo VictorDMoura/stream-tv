@@ -46,6 +46,7 @@ JAVA_HOME="$(resolve_java_home)"
 JAVA_BIN="${JAVA_HOME}/bin/java"
 export JAVA_HOME
 export PATH="${JAVA_HOME}/bin:${PATH}"
+export NG_CLI_ANALYTICS=false
 
 echo "[1/4] Compilando frontend Angular (producao)..."
 (

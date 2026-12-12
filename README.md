@@ -86,6 +86,7 @@ New-NetFirewallRule -DisplayName "Stream TV (8080)" -Direction Inbound -Protocol
 
 # Abrir o painel de monitoramento a qualquer momento com o servidor já rodando
 .\scripts\windows\dashboard.ps1
+# (Ou dê duplo clique em scripts\windows\open-dashboard.cmd pelo Explorador de Arquivos)
 
 # Consultar status rápido (PID, health, RAM, URL da TV)
 .\scripts\windows\status-background.ps1

@@ -25,6 +25,7 @@ $javaHome = Resolve-JavaHome
 $javaExe = Join-Path $javaHome 'bin\java.exe'
 $env:JAVA_HOME = $javaHome
 $env:Path = "$javaHome\bin;$env:Path"
+$env:NG_CLI_ANALYTICS = 'false'
 
 Write-Host '[1/4] Compilando frontend Angular (producao)...' -ForegroundColor Cyan
 Push-Location $frontendDir
