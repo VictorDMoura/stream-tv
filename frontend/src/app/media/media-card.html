@@ -1,0 +1,25 @@
+<button
+  type="button"
+  class="media-card"
+  role="listitem"
+  data-tv-focusable="true"
+  (focus)="focused.emit()"
+  (mouseenter)="focused.emit()"
+  (click)="selected.emit()"
+>
+  <div class="card-art" [class]="card().toneClass">
+    <div class="card-badges">
+      @for (badge of card().badges; track badge) {
+        <span class="badge">{{ badge }}</span>
+      }
+    </div>
+    <span class="card-play" aria-hidden="true">▶</span>
+  </div>
+  <div class="card-body">
+    <strong class="media-title">{{ card().displayTitle }}</strong>
+    <div class="card-foot">
+      <span class="media-sub">{{ subLabel() ?? card().folderLabel }}</span>
+      <span class="media-size">{{ card().item.sizeBytes | fileSize }}</span>
+    </div>
+  </div>
+</button>

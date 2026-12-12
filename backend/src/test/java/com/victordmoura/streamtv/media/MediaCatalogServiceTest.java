@@ -48,4 +48,32 @@ class MediaCatalogServiceTest {
 		assertThatThrownBy(() -> service.resolveAsset("non-existent-id"))
 				.isInstanceOf(MediaNotFoundException.class);
 	}
+
+	@Test
+	void exposesRelativeFolderWithoutLeakingHostPaths(@TempDir Path tempDir) throws Exception {
+		Files.writeString(tempDir.resolve("Root_Movie.mp4"), "root-video");
+		Path nested = Files.createDirectories(tempDir.resolve("Series/Anime"));
+		Files.writeString(nested.resolve("Episode_01.mkv"), "ep1-video");
+
+		MediaProperties properties = new MediaProperties(
+				List.of(tempDir.toString()), 1024, Set.of("mp4", "mkv")
+		);
+		MediaCatalogService service = new MediaCatalogService(properties, new PathSecurityValidator());
+
+		List<MediaItem> items = service.listMedia();
+
+		assertThat(items).hasSize(2);
+		MediaItem episode = items.stream()
+				.filter(item -> item.fileName().equals("Episode_01.mkv"))
+				.findFirst()
+				.orElseThrow();
+		MediaItem rootMovie = items.stream()
+				.filter(item -> item.fileName().equals("Root_Movie.mp4"))
+				.findFirst()
+				.orElseThrow();
+
+		assertThat(episode.folder()).isEqualTo("Series/Anime");
+		assertThat(episode.folder()).doesNotContain(tempDir.toString());
+		assertThat(rootMovie.folder()).isEmpty();
+	}
 }

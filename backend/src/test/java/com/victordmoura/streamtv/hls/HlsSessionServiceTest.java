@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -108,6 +109,74 @@ class HlsSessionServiceTest {
 		assertThatThrownBy(() -> service.resolveSegment(asset, 0, "../secret.ts"))
 				.isInstanceOf(HlsSegmentNotFoundException.class);
 		assertThatThrownBy(() -> service.resolveSegment(asset, 0, "index.m3u8"))
+				.isInstanceOf(HlsSegmentNotFoundException.class);
+	}
+
+	@Test
+	void servesFullVodManifestAndHandlesOnDemandSeekForTranscodedMedia(@TempDir Path tempDir) throws Exception {
+		FfmpegProperties props = new FfmpegProperties(
+				"ffmpeg", "ffprobe", tempDir.toString(), 15, 60, 4, 5, 30
+		);
+		List<List<String>> launchedCommands = new ArrayList<>();
+		List<AtomicBoolean> stoppedFlags = new ArrayList<>();
+
+		HlsProcessLauncher fakeLauncher = command -> {
+			launchedCommands.add(command);
+			Path playlistPath = Path.of(command.getLast());
+			Path sessionDir = playlistPath.getParent();
+			int startNumIdx = command.indexOf("-start_number");
+			int startSegment = startNumIdx >= 0 ? Integer.parseInt(command.get(startNumIdx + 1)) : 0;
+			String segName = String.format("seg_%05d.ts", startSegment);
+			Files.write(sessionDir.resolve(segName), new byte[] {(byte) startSegment, 7, 8});
+
+			AtomicBoolean stopped = new AtomicBoolean(false);
+			stoppedFlags.add(stopped);
+			return new HlsProcessLauncher.HlsProcessHandle() {
+				@Override
+				public boolean isAlive() {
+					return !stopped.get();
+				}
+
+				@Override
+				public int exitCodeOrMinusOne() {
+					return stopped.get() ? 0 : -1;
+				}
+
+				@Override
+				public void stop() {
+					stopped.set(true);
+				}
+			};
+		};
+
+		HlsSessionService service = new HlsSessionService(props, new HlsCommandBuilder(props), fakeLauncher);
+		MediaAsset asset = sampleAsset(tempDir);
+		MediaProbeInfo hevcMovie = new MediaProbeInfo(
+				120.5, 1920, 1040, "hevc", "yuv420p10le",
+				List.of(new AudioTrack(1, 0, "aac", "myn", null, 6, true)),
+				List.of()
+		);
+
+		Resource playlist = service.resolvePlaylist(asset, hevcMovie, 0);
+		String m3u8 = playlist.getContentAsString(StandardCharsets.UTF_8);
+
+		assertThat(m3u8).contains("#EXT-X-PLAYLIST-TYPE:VOD");
+		assertThat(m3u8).contains("#EXT-X-ENDLIST");
+		assertThat(m3u8).contains("seg_00000.ts");
+		assertThat(m3u8).contains("seg_00030.ts");
+		assertThat(launchedCommands).hasSize(1);
+
+		// Seek straight to segment 20 (80 seconds)
+		Resource seekSegment = service.resolveSegment(asset, hevcMovie, 0, "seg_00020.ts");
+		assertThat(seekSegment.getContentAsByteArray()).containsExactly((byte) 20, 7, 8);
+		assertThat(stoppedFlags.get(0).get()).isTrue();
+		assertThat(launchedCommands).hasSize(2);
+		assertThat(launchedCommands.get(1)).containsSubsequence("-ss", "80");
+		assertThat(launchedCommands.get(1))
+				.containsSubsequence("-start_number", "20", "-output_ts_offset", "80");
+
+		// Out-of-bounds segment rejected
+		assertThatThrownBy(() -> service.resolveSegment(asset, hevcMovie, 0, "seg_00099.ts"))
 				.isInstanceOf(HlsSegmentNotFoundException.class);
 	}
 

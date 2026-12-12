@@ -121,8 +121,14 @@ public class MediaProbeService {
 				width = stream.width();
 				height = stream.height();
 				pixelFormat = stream.pixFmt();
+				if (durationSeconds == null) {
+					durationSeconds = extractStreamDuration(stream);
+				}
 			}
 			else if ("audio".equals(type)) {
+				if (durationSeconds == null) {
+					durationSeconds = extractStreamDuration(stream);
+				}
 				String language = tagValue(stream.tags(), "language");
 				String title = tagValue(stream.tags(), "title");
 				audioTracks.add(new AudioTrack(
@@ -168,13 +174,55 @@ public class MediaProbeService {
 		);
 	}
 
+	private Double extractStreamDuration(FfprobeStream stream) {
+		Double direct = parseDuration(stream.duration());
+		if (direct != null) {
+			return direct;
+		}
+		if (stream.tags() == null || stream.tags().isEmpty()) {
+			return null;
+		}
+		for (Map.Entry<String, String> entry : stream.tags().entrySet()) {
+			String key = entry.getKey();
+			if (key != null && (key.equalsIgnoreCase("DURATION")
+					|| key.toUpperCase(Locale.ROOT).startsWith("DURATION-"))) {
+				Double parsed = parseDuration(entry.getValue());
+				if (parsed != null) {
+					return parsed;
+				}
+			}
+		}
+		return null;
+	}
+
 	private Double parseDuration(String rawDuration) {
 		if (rawDuration == null || rawDuration.isBlank()) {
 			return null;
 		}
+		String trimmed = rawDuration.trim();
+		if (trimmed.contains(":")) {
+			return parseClockDuration(trimmed);
+		}
 		try {
-			double value = Double.parseDouble(rawDuration.trim());
+			double value = Double.parseDouble(trimmed);
 			return Double.isFinite(value) && value >= 0 ? value : null;
+		}
+		catch (NumberFormatException ex) {
+			return null;
+		}
+	}
+
+	private Double parseClockDuration(String value) {
+		String[] parts = value.split(":");
+		if (parts.length != 3) {
+			return null;
+		}
+		try {
+			double hours = Double.parseDouble(parts[0]);
+			double minutes = Double.parseDouble(parts[1]);
+			double seconds = Double.parseDouble(parts[2]);
+			double total = (hours * 3600.0) + (minutes * 60.0) + seconds;
+			return Double.isFinite(total) && total >= 0 ? total : null;
 		}
 		catch (NumberFormatException ex) {
 			return null;
@@ -231,6 +279,7 @@ public class MediaProbeService {
 			Integer height,
 			@JsonProperty("pix_fmt") String pixFmt,
 			Integer channels,
+			String duration,
 			FfprobeDisposition disposition,
 			Map<String, String> tags
 	) {

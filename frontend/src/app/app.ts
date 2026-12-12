@@ -1,35 +1,113 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  OnInit,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import {
+  FolderCollection,
+  MediaCardView,
+  buildFolderCollections,
+  filterMediaCards,
+  toMediaCardView,
+} from './media/catalog-helpers';
 import { FileSizePipe } from './media/file-size.pipe';
+import { MediaCard } from './media/media-card';
 import { MediaItem } from './media/media.models';
 import { MediaService } from './media/media.service';
 import { CinemaPlayer } from './player/cinema-player';
+import { isBackKey } from './player/remote-keys';
+
+export type CatalogSection = 'home' | 'folders' | 'all' | 'search';
+type ArrowDirection = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 
 @Component({
   selector: 'app-root',
-  imports: [CinemaPlayer, FileSizePipe],
+  imports: [CinemaPlayer, FileSizePipe, MediaCard],
   styleUrl: './app.scss',
   templateUrl: './app.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(window:keydown)': 'handleCatalogKey($event)',
   },
 })
 export class App implements OnInit {
   private readonly mediaService = inject(MediaService);
+  private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
 
   protected readonly items = signal<MediaItem[]>([]);
   protected readonly loading = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly selectedItem = signal<MediaItem | null>(null);
 
+  protected readonly activeSection = signal<CatalogSection>('home');
+  protected readonly activeFolderKey = signal<string | null>(null);
+  protected readonly searchQuery = signal('');
+  protected readonly spotlightId = signal<string | null>(null);
+
+  protected readonly cards = computed<MediaCardView[]>(() =>
+    this.items().map((item) => toMediaCardView(item)),
+  );
+
+  protected readonly folderCollections = computed<FolderCollection[]>(() =>
+    buildFolderCollections(this.cards()),
+  );
+
+  protected readonly namedFolders = computed<FolderCollection[]>(() =>
+    this.folderCollections().filter((group) => group.key !== ''),
+  );
+
+  protected readonly seriesCollections = computed<FolderCollection[]>(() =>
+    this.namedFolders().filter((group) => group.itemCount >= 2),
+  );
+
+  protected readonly homeStandaloneCards = computed<MediaCardView[]>(() => {
+    const seriesKeys = new Set(this.seriesCollections().map((g) => g.key));
+    const standalone = this.cards().filter((card) => !seriesKeys.has(card.item.folder));
+    return standalone.length > 0 ? standalone : this.cards().slice(0, 12);
+  });
+
+  protected readonly activeFolder = computed<FolderCollection | null>(() => {
+    const key = this.activeFolderKey();
+    if (key === null) {
+      return null;
+    }
+    return this.folderCollections().find((group) => group.key === key) ?? null;
+  });
+
+  protected readonly searchResults = computed<MediaCardView[]>(() =>
+    filterMediaCards(this.cards(), this.searchQuery()),
+  );
+
+  protected readonly spotlightCard = computed<MediaCardView | null>(() => {
+    const allCards = this.cards();
+    if (allCards.length === 0) {
+      return null;
+    }
+    const pinnedId = this.spotlightId();
+    if (pinnedId) {
+      const matched = allCards.find((card) => card.item.id === pinnedId);
+      if (matched) {
+        return matched;
+      }
+    }
+    const standalone = this.homeStandaloneCards();
+    return standalone[0] ?? allCards[0];
+  });
+
   ngOnInit(): void {
     this.loadCatalog();
   }
 
-  protected loadCatalog(): void {
+  protected loadCatalog(forceRefresh = false): void {
     this.loading.set(true);
     this.errorMessage.set(null);
 
-    this.mediaService.listMedia().subscribe({
+    this.mediaService.listMedia(forceRefresh).subscribe({
       next: (media) => {
         this.items.set(media);
         this.loading.set(false);
@@ -39,6 +117,41 @@ export class App implements OnInit {
         this.loading.set(false);
       },
     });
+  }
+
+  protected selectSection(section: CatalogSection): void {
+    this.activeSection.set(section);
+    if (section !== 'folders') {
+      this.activeFolderKey.set(null);
+    }
+    if (section === 'search') {
+      queueMicrotask(() => {
+        this.searchInput()?.nativeElement.focus();
+      });
+    }
+  }
+
+  protected openFolder(folderKey: string): void {
+    this.activeSection.set('folders');
+    this.activeFolderKey.set(folderKey);
+  }
+
+  protected closeFolder(): void {
+    this.activeFolderKey.set(null);
+  }
+
+  protected onSearchInput(event: Event): void {
+    const target = event.target as HTMLInputElement;
+    this.searchQuery.set(target.value);
+  }
+
+  protected clearSearch(): void {
+    this.searchQuery.set('');
+    this.searchInput()?.nativeElement.focus();
+  }
+
+  protected previewCard(card: MediaCardView): void {
+    this.spotlightId.set(card.item.id);
   }
 
   protected playItem(item: MediaItem): void {
@@ -54,23 +167,138 @@ export class App implements OnInit {
       return;
     }
 
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      this.moveFocus(1);
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      this.moveFocus(-1);
+    const activeEl = document.activeElement;
+    const inTextInput =
+      activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
+
+    if (inTextInput) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (this.searchQuery()) {
+          this.searchQuery.set('');
+        } else {
+          activeEl.blur();
+        }
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        this.focusFirstMainItem();
+      }
+      return;
+    }
+
+    if (event.key === '/' && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      this.selectSection('search');
+      return;
+    }
+
+    if (isBackKey(event)) {
+      if (this.activeFolderKey() !== null) {
+        event.preventDefault();
+        this.closeFolder();
+        return;
+      }
+      if (this.activeSection() !== 'home') {
+        event.preventDefault();
+        this.selectSection('home');
+        return;
+      }
+      return;
+    }
+
+    if (
+      event.key === 'ArrowRight' ||
+      event.key === 'ArrowLeft' ||
+      event.key === 'ArrowDown' ||
+      event.key === 'ArrowUp'
+    ) {
+      event.preventDefault();
+      this.moveFocusSpatial(event.key);
     }
   }
 
-  private moveFocus(direction: 1 | -1): void {
+  private focusFirstMainItem(): void {
+    const first = document.querySelector<HTMLElement>(
+      '.main-stage [data-tv-focusable="true"]:not(input)',
+    );
+    first?.focus();
+  }
+
+  private moveFocusSpatial(direction: ArrowDirection): void {
     const focusables = Array.from(
       document.querySelectorAll<HTMLElement>('[data-tv-focusable="true"]'),
-    );
+    ).filter((el) => !el.hasAttribute('disabled'));
+
     if (focusables.length === 0) {
       return;
     }
-    const currentIndex = focusables.indexOf(document.activeElement as HTMLElement);
-    const nextIndex =
-      currentIndex === -1 ? 0 : (currentIndex + direction + focusables.length) % focusables.length;
-    focusables[nextIndex].focus();
+
+    const activeEl = document.activeElement as HTMLElement | null;
+    const currentIndex = activeEl ? focusables.indexOf(activeEl) : -1;
+    if (currentIndex === -1) {
+      focusables[0].focus();
+      return;
+    }
+
+    const currentRect = focusables[currentIndex].getBoundingClientRect();
+    const hasGeometry = currentRect.width > 0 && currentRect.height > 0;
+
+    if (!hasGeometry) {
+      const step = direction === 'ArrowRight' || direction === 'ArrowDown' ? 1 : -1;
+      const nextIndex = (currentIndex + step + focusables.length) % focusables.length;
+      focusables[nextIndex].focus();
+      return;
+    }
+
+    const cx = currentRect.left + currentRect.width / 2;
+    const cy = currentRect.top + currentRect.height / 2;
+
+    let bestEl: HTMLElement | null = null;
+    let bestScore = Number.POSITIVE_INFINITY;
+
+    for (let i = 0; i < focusables.length; i++) {
+      if (i === currentIndex) {
+        continue;
+      }
+      const rect = focusables[i].getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) {
+        continue;
+      }
+      const tx = rect.left + rect.width / 2;
+      const ty = rect.top + rect.height / 2;
+      const dx = tx - cx;
+      const dy = ty - cy;
+
+      let primary: number;
+      let cross: number;
+      if (direction === 'ArrowRight' && dx > 8) {
+        primary = dx;
+        cross = Math.abs(dy);
+      } else if (direction === 'ArrowLeft' && dx < -8) {
+        primary = -dx;
+        cross = Math.abs(dy);
+      } else if (direction === 'ArrowDown' && dy > 8) {
+        primary = dy;
+        cross = Math.abs(dx);
+      } else if (direction === 'ArrowUp' && dy < -8) {
+        primary = -dy;
+        cross = Math.abs(dx);
+      } else {
+        continue;
+      }
+
+      const score = primary + cross * 2.2;
+      if (score < bestScore) {
+        bestScore = score;
+        bestEl = focusables[i];
+      }
+    }
+
+    if (bestEl) {
+      bestEl.focus();
+      if (typeof bestEl.scrollIntoView === 'function') {
+        bestEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      }
+    }
   }
 }
