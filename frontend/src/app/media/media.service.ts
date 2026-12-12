@@ -43,4 +43,8 @@ export class MediaService {
   getSubtitleUrl(mediaId: string, trackId: string): string {
     return `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(mediaId)}/subtitles/${encodeURIComponent(trackId)}`;
   }
+
+  getPreviewFrameUrl(mediaId: string): string {
+    return `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(mediaId)}/preview-frame`;
+  }
 }

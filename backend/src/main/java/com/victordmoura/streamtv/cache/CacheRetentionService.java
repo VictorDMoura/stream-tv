@@ -140,6 +140,7 @@ public class CacheRetentionService {
 		List<CacheEntry> entries = new ArrayList<>();
 		collectHlsSessions(realCacheRoot.resolve("hls"), protectedDirs, entries);
 		collectSubtitles(realCacheRoot.resolve("subtitles"), entries);
+		collectSubtitles(realCacheRoot.resolve("previews"), entries);
 		return entries;
 	}
 

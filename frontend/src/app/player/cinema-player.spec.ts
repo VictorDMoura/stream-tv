@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { MediaDetails, MediaItem } from '../media/media.models';
+import { UserStateService } from '../preferences/user-state.service';
 import { CinemaPlayer } from './cinema-player';
 
 describe('CinemaPlayer', () => {
@@ -80,6 +81,7 @@ describe('CinemaPlayer', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     httpMock.verify();
   });
 
@@ -99,6 +101,9 @@ describe('CinemaPlayer', () => {
     expect(video.getAttribute('controlsList')).toContain('nodownload');
     expect(video.getAttribute('controlsList')).toContain('noremoteplayback');
     expect(video.hasAttribute('disablePictureInPicture')).toBe(true);
+    expect(video.classList.contains('cue-color-white')).toBe(true);
+    expect(video.classList.contains('cue-size-medium')).toBe(true);
+    expect(video.classList.contains('cue-bg-dark')).toBe(true);
 
     const contextEvent = new MouseEvent('contextmenu', { cancelable: true });
     video.dispatchEvent(contextEvent);
@@ -115,6 +120,139 @@ describe('CinemaPlayer', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
     fixture.detectChanges();
     expect(root.textContent).toContain('CC: Desativada');
+  });
+
+  it('applies user preferred audio/subtitle languages and live subtitle styling classes', async () => {
+    const userState = TestBed.inject(UserStateService);
+    userState.preferences.set({
+      subtitleColor: 'yellow',
+      subtitleSize: 'large',
+      subtitleBackground: 'opaque',
+      preferredAudioLanguage: 'eng',
+      preferredSubtitleLanguage: 'off',
+    });
+
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/vid-1').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const video = root.querySelector('video') as HTMLVideoElement;
+    expect(video.classList.contains('cue-color-yellow')).toBe(true);
+    expect(video.classList.contains('cue-size-large')).toBe(true);
+    expect(video.classList.contains('cue-bg-opaque')).toBe(true);
+    expect(root.textContent).toContain('Áudio: Original (ENG)');
+    expect(root.textContent).toContain('CC: Desativada');
+  });
+
+  it('opens in-player settings drawer, updates subtitle style live, and closes drawer on Escape first', async () => {
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    const closedSpy = vi.fn();
+    fixture.componentInstance.closed.subscribe(closedSpy);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/vid-1').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+    fixture.detectChanges();
+    expect(root.querySelector('.settings-drawer')).toBeTruthy();
+
+    const yellowBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find((b) =>
+      b.textContent?.includes('Amarelo'),
+    ) as HTMLButtonElement | undefined;
+    expect(yellowBtn).toBeTruthy();
+    yellowBtn?.click();
+    fixture.detectChanges();
+
+    const putReq = httpMock.expectOne('/api/preferences');
+    expect(putReq.request.method).toBe('PUT');
+    expect(putReq.request.body.subtitleColor).toBe('yellow');
+    putReq.flush(putReq.request.body);
+    fixture.detectChanges();
+
+    expect(root.querySelector('video')?.classList.contains('cue-color-yellow')).toBe(true);
+
+    // First Escape closes drawer only, NOT the player
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(root.querySelector('.settings-drawer')).toBeNull();
+    expect(closedSpy).not.toHaveBeenCalled();
+
+    // Second Escape closes the player
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(closedSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('accelerates seek on held ArrowRight and commits currentTime once on keyup', async () => {
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/vid-1').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const video = root.querySelector('video') as HTMLVideoElement;
+    let currentTimeValue = 100;
+    const setterSpy = vi.fn((val: number) => {
+      currentTimeValue = val;
+    });
+    Object.defineProperty(video, 'currentTime', {
+      get: () => currentTimeValue,
+      set: setterSpy,
+      configurable: true,
+    });
+    Object.defineProperty(video, 'duration', { value: 7325, configurable: true });
+
+    let fakeNow = 10_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+
+    // Initial tap (+10s -> 110)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: false }));
+    fixture.detectChanges();
+    expect(currentTimeValue).toBe(110);
+    expect(setterSpy).toHaveBeenCalledTimes(1);
+
+    // Hold repeat at +1600ms (step = 30s -> preview 140, NO video.currentTime mutation yet)
+    fakeNow += 1600;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: true }));
+    fixture.detectChanges();
+    expect(setterSpy).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('.seek-hud')?.textContent).toContain('+40s');
+    expect(root.querySelector('.seek-hud')?.textContent).toContain('30s / pulso');
+
+    // Hold repeat at +3600ms (step = 60s -> preview 200, STILL no video.currentTime mutation)
+    fakeNow += 2000;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: true }));
+    fixture.detectChanges();
+    expect(setterSpy).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('.seek-hud')?.textContent).toContain('+1m 40s');
+    expect(root.querySelector('.seek-hud')?.textContent).toContain('60s / pulso');
+
+    // Release commits ONCE to 200 and persists progress
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight' }));
+    fixture.detectChanges();
+    expect(setterSpy).toHaveBeenCalledTimes(2);
+    expect(currentTimeValue).toBe(200);
+
+    const progressReq = httpMock.expectOne('/api/progress/vid-1');
+    expect(progressReq.request.method).toBe('PUT');
+    expect(progressReq.request.body.positionSeconds).toBe(200);
+    progressReq.flush({
+      mediaId: 'vid-1',
+      ...progressReq.request.body,
+      completed: false,
+      updatedAt: '2026-12-12T12:00:00Z',
+    });
   });
 
   it('requests fullscreen with webkit fallback and emits closed on Back key', async () => {

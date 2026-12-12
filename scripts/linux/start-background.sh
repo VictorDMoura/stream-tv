@@ -105,12 +105,14 @@ if [[ -f "${CDS_ARCHIVE}" ]]; then
   CDS_USED="true"
 fi
 
+DATA_DIR="${STREAMTV_DATA_DIR:-${REPO_ROOT}/data}"
 JVM_ARGS+=(
   "-Dspring.main.banner-mode=off"
   "-Dserver.tomcat.threads.max=16"
   "-Dserver.port=${PORT}"
   "-Dstreamtv.media.library-dirs=${MEDIA_DIR}"
   "-Dstreamtv.ffmpeg.cache-dir=${CACHE_DIR}"
+  "-Dstreamtv.user-state.data-dir=${DATA_DIR}"
   "-Dstreamtv.web.static-dir=${WEB_DIR}"
   "-Dlogging.file.name=${LOG_FILE}"
 )

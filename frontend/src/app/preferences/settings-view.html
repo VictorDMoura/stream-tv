@@ -1,0 +1,177 @@
+<section class="settings-section" aria-label="Configurações de reprodução e legendas">
+  <div class="section-header">
+    <div>
+      <h2>Configurações &amp; Pré-visualização</h2>
+      <p class="settings-subtitle">
+        Personalize legendas e idiomas padrão antes de iniciar o filme — ou ajuste ao vivo durante a
+        reprodução.
+      </p>
+    </div>
+    <span class="save-badge" [class.is-saved]="saveStatus() === 'saved'" role="status">
+      {{ saveStatusLabel() }}
+    </span>
+  </div>
+
+  <div class="settings-layout">
+    <div class="preview-column">
+      <div class="preview-stage" [class]="currentSample()?.toneClass ?? 'tone-obsidian-blue'">
+        @if (previewImageUrl(); as frameUrl) {
+          <img
+            class="preview-frame"
+            [src]="frameUrl"
+            [alt]="'Frame real do vídeo ' + (currentSample()?.displayTitle ?? '')"
+            (error)="onPreviewError(currentSample()!.item.id)"
+          />
+        } @else {
+          <div class="preview-fallback" aria-hidden="true">
+            <span>Pré-visualização Cinema Obsidian</span>
+          </div>
+        }
+
+        <div class="preview-vignette" aria-hidden="true"></div>
+
+        <div class="preview-caption-box" aria-label="Exemplo ao vivo da legenda">
+          <span [class]="subtitleSampleClass()">
+            A noite cai sobre a cidade enquanto a jornada começa.
+          </span>
+          <span [class]="subtitleSampleClass()">
+            — Ajuste cor, tamanho e fundo em tempo real.
+          </span>
+        </div>
+      </div>
+
+      <div class="preview-toolbar">
+        <div class="preview-source">
+          <span class="preview-label">Cena de exemplo</span>
+          <strong>{{ currentSample()?.displayTitle ?? 'Cenário padrão' }}</strong>
+        </div>
+
+        @if (sampleCards().length > 1) {
+          <button
+            type="button"
+            class="back-pill"
+            data-tv-focusable="true"
+            (click)="cycleSampleMovie()"
+          >
+            Trocar cena do filme
+          </button>
+        }
+      </div>
+
+      <p class="preview-tip">
+        Dica: durante qualquer filme, pressione <strong>S</strong> ou clique em
+        <strong>⚙ Ajustes</strong> para alterar o estilo da legenda sobre a cena real.
+      </p>
+    </div>
+
+    <div class="controls-column">
+      <div class="control-group">
+        <h3>Cor da legenda</h3>
+        <div class="choice-grid" role="group" aria-label="Cor da legenda">
+          @for (opt of colorOptions; track opt.value) {
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="preferences().subtitleColor === opt.value"
+              [attr.aria-pressed]="preferences().subtitleColor === opt.value"
+              data-tv-focusable="true"
+              (click)="setSubtitleColor(opt.value)"
+            >
+              @if (opt.swatch) {
+                <span
+                  class="color-swatch"
+                  [style.background]="opt.swatch"
+                  aria-hidden="true"
+                ></span>
+              }
+              <span>{{ opt.label }}</span>
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="control-group">
+        <h3>Tamanho da fonte</h3>
+        <div class="choice-grid" role="group" aria-label="Tamanho da fonte da legenda">
+          @for (opt of sizeOptions; track opt.value) {
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="preferences().subtitleSize === opt.value"
+              [attr.aria-pressed]="preferences().subtitleSize === opt.value"
+              data-tv-focusable="true"
+              (click)="setSubtitleSize(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="control-group">
+        <h3>Fundo da legenda</h3>
+        <div class="choice-grid" role="group" aria-label="Fundo da legenda">
+          @for (opt of bgOptions; track opt.value) {
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="preferences().subtitleBackground === opt.value"
+              [attr.aria-pressed]="preferences().subtitleBackground === opt.value"
+              data-tv-focusable="true"
+              (click)="setSubtitleBackground(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="control-group">
+        <h3>Idioma padrão de áudio</h3>
+        <div class="choice-grid" role="group" aria-label="Idioma padrão de áudio">
+          @for (opt of audioOptions; track opt.value) {
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="preferences().preferredAudioLanguage === opt.value"
+              [attr.aria-pressed]="preferences().preferredAudioLanguage === opt.value"
+              data-tv-focusable="true"
+              (click)="setPreferredAudio(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="control-group">
+        <h3>Idioma padrão de legenda</h3>
+        <div class="choice-grid" role="group" aria-label="Idioma padrão de legenda">
+          @for (opt of subtitleLangOptions; track opt.value) {
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="preferences().preferredSubtitleLanguage === opt.value"
+              [attr.aria-pressed]="preferences().preferredSubtitleLanguage === opt.value"
+              data-tv-focusable="true"
+              (click)="setPreferredSubtitle(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="control-actions">
+        <button
+          type="button"
+          class="hero-secondary"
+          data-tv-focusable="true"
+          (click)="resetDefaults()"
+        >
+          Restaurar padrão
+        </button>
+      </div>
+    </div>
+  </div>
+</section>

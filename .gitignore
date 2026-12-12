@@ -51,4 +51,5 @@ pnpm-debug.log*
 /segments/
 /media/
 /cache/
+/data/
 /tmp/

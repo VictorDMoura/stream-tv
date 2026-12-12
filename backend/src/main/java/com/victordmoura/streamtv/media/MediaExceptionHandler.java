@@ -74,6 +74,16 @@ public class MediaExceptionHandler extends ResponseEntityExceptionHandler {
 		return problem;
 	}
 
+	@ExceptionHandler(PreviewFrameUnavailableException.class)
+	public ProblemDetail handlePreviewUnavailable(PreviewFrameUnavailableException ex) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+				HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage()
+		);
+		problem.setTitle("Preview Frame Unavailable");
+		problem.setProperty("code", "PREVIEW_UNAVAILABLE");
+		return problem;
+	}
+
 	@ExceptionHandler(MonitoringAccessDeniedException.class)
 	public ProblemDetail handleMonitoringAccessDenied(MonitoringAccessDeniedException ex) {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());

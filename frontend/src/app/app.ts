@@ -21,13 +21,23 @@ import { MediaItem } from './media/media.models';
 import { MediaService } from './media/media.service';
 import { CinemaPlayer } from './player/cinema-player';
 import { isBackKey } from './player/remote-keys';
+import { formatPlaybackTimestamp } from './player/seek-accelerator';
+import { SettingsView } from './preferences/settings-view';
+import { UserStateService } from './preferences/user-state.service';
 
-export type CatalogSection = 'home' | 'folders' | 'all' | 'search';
+export type CatalogSection = 'home' | 'folders' | 'all' | 'search' | 'settings';
 type ArrowDirection = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
+
+export interface ContinueWatchingEntry {
+  card: MediaCardView;
+  progressPercent: number;
+  resumeLabel: string;
+  updatedAt: string;
+}
 
 @Component({
   selector: 'app-root',
-  imports: [CinemaPlayer, FileSizePipe, MediaCard],
+  imports: [CinemaPlayer, FileSizePipe, MediaCard, SettingsView],
   styleUrl: './app.scss',
   templateUrl: './app.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,6 +47,7 @@ type ArrowDirection = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 })
 export class App implements OnInit {
   private readonly mediaService = inject(MediaService);
+  private readonly userStateService = inject(UserStateService);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
 
   protected readonly items = signal<MediaItem[]>([]);
@@ -99,8 +110,60 @@ export class App implements OnInit {
     return standalone[0] ?? allCards[0];
   });
 
+  protected readonly continueWatchingCards = computed<ContinueWatchingEntry[]>(() => {
+    const progressMap = this.userStateService.progressById();
+    const entries: ContinueWatchingEntry[] = [];
+    for (const card of this.cards()) {
+      const progress = progressMap[card.item.id];
+      if (!progress || progress.completed || progress.positionSeconds < 10) {
+        continue;
+      }
+      const percent =
+        progress.durationSeconds > 0
+          ? Math.min(
+              100,
+              Math.max(2, Math.round((progress.positionSeconds / progress.durationSeconds) * 100)),
+            )
+          : 15;
+      entries.push({
+        card,
+        progressPercent: percent,
+        resumeLabel: `Retomar de ${formatPlaybackTimestamp(progress.positionSeconds)}`,
+        updatedAt: progress.updatedAt,
+      });
+    }
+    return entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  });
+
+  protected readonly spotlightResumeLabel = computed<string | null>(() => {
+    const hero = this.spotlightCard();
+    if (!hero) {
+      return null;
+    }
+    const progress = this.userStateService.progressById()[hero.item.id];
+    if (!progress || progress.completed || progress.positionSeconds < 10) {
+      return null;
+    }
+    return `Continuar de ${formatPlaybackTimestamp(progress.positionSeconds)}`;
+  });
+
   ngOnInit(): void {
+    this.userStateService.loadAll();
     this.loadCatalog();
+  }
+
+  protected progressPercentFor(mediaId: string): number | null {
+    const progress = this.userStateService.progressById()[mediaId];
+    if (!progress || progress.completed || progress.positionSeconds < 10) {
+      return null;
+    }
+    if (progress.durationSeconds <= 0) {
+      return 15;
+    }
+    return Math.min(
+      100,
+      Math.max(2, Math.round((progress.positionSeconds / progress.durationSeconds) * 100)),
+    );
   }
 
   protected loadCatalog(forceRefresh = false): void {

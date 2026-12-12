@@ -77,6 +77,22 @@
           </svg>
           <span>Buscar</span>
         </button>
+
+        <button
+          type="button"
+          class="nav-item"
+          [class.is-active]="activeSection() === 'settings'"
+          [attr.aria-current]="activeSection() === 'settings' ? 'page' : null"
+          data-tv-focusable="true"
+          (click)="selectSection('settings')"
+        >
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.58.23-1.12.54-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.62-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.4 1.05.71 1.63.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54c.58-.23 1.12-.54 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Z"
+            />
+          </svg>
+          <span>Configurações</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -101,7 +117,9 @@
     </aside>
 
     <main class="main-stage">
-      @if (errorMessage(); as error) {
+      @if (activeSection() === 'settings') {
+        <app-settings-view [items]="items()" />
+      } @else if (errorMessage(); as error) {
         <section class="state-card state-error" role="alert">
           <h2>Sem conexão com o servidor</h2>
           <p>{{ error }}</p>
@@ -149,7 +167,7 @@
                       (click)="playItem(hero.item)"
                     >
                       <span aria-hidden="true">▶</span>
-                      Assistir agora
+                      {{ spotlightResumeLabel() ?? 'Assistir agora' }}
                     </button>
                     @if (hero.item.folder) {
                       <button
@@ -162,6 +180,28 @@
                       </button>
                     }
                   </div>
+                </div>
+              </section>
+            }
+
+            @if (continueWatchingCards().length > 0) {
+              <section class="catalog-section" aria-label="Continuar assistindo">
+                <div class="section-header">
+                  <h3>Continuar assistindo</h3>
+                  <span class="section-count">
+                    {{ continueWatchingCards().length }} em andamento
+                  </span>
+                </div>
+                <div class="media-grid" role="list">
+                  @for (entry of continueWatchingCards(); track entry.card.item.id) {
+                    <app-media-card
+                      [card]="entry.card"
+                      [subLabel]="entry.resumeLabel"
+                      [progressPercent]="entry.progressPercent"
+                      (focused)="previewCard(entry.card)"
+                      (selected)="playItem(entry.card.item)"
+                    />
+                  }
                 </div>
               </section>
             }
@@ -201,6 +241,7 @@
                   <app-media-card
                     [card]="card"
                     [subLabel]="card.year ?? card.folderLabel"
+                    [progressPercent]="progressPercentFor(card.item.id)"
                     (focused)="previewCard(card)"
                     (selected)="playItem(card.item)"
                   />
@@ -234,6 +275,7 @@
                     <app-media-card
                       [card]="card"
                       [subLabel]="card.item.extension.toUpperCase()"
+                      [progressPercent]="progressPercentFor(card.item.id)"
                       (selected)="playItem(card.item)"
                     />
                   }
@@ -273,7 +315,11 @@
               </div>
               <div class="media-grid" role="list">
                 @for (card of cards(); track card.item.id) {
-                  <app-media-card [card]="card" (selected)="playItem(card.item)" />
+                  <app-media-card
+                    [card]="card"
+                    [progressPercent]="progressPercentFor(card.item.id)"
+                    (selected)="playItem(card.item)"
+                  />
                 }
               </div>
             </section>
@@ -324,7 +370,11 @@
               } @else {
                 <div class="media-grid" role="list">
                   @for (card of searchResults(); track card.item.id) {
-                    <app-media-card [card]="card" (selected)="playItem(card.item)" />
+                    <app-media-card
+                      [card]="card"
+                      [progressPercent]="progressPercentFor(card.item.id)"
+                      (selected)="playItem(card.item)"
+                    />
                   }
                 </div>
               }

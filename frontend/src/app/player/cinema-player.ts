@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   DestroyRef,
   ElementRef,
@@ -18,6 +19,16 @@ import { FileSizePipe } from '../media/file-size.pipe';
 import { AudioTrack, MediaDetails, MediaItem, SubtitleTrack } from '../media/media.models';
 import { MediaService } from '../media/media.service';
 import {
+  SUBTITLE_BG_OPTIONS,
+  SUBTITLE_COLOR_OPTIONS,
+  SUBTITLE_SIZE_OPTIONS,
+  SubtitleBackground,
+  SubtitleColor,
+  SubtitleSize,
+  matchesLanguagePreference,
+} from '../preferences/user-preferences.models';
+import { UserStateService } from '../preferences/user-state.service';
+import {
   WEBOS_KEY_CODES,
   isBackKey,
   isBlueKey,
@@ -25,9 +36,19 @@ import {
   isRedKey,
   isYellowKey,
 } from './remote-keys';
+import {
+  BASE_SEEK_STEP_SECONDS,
+  computeAcceleratedStepSeconds,
+  formatPlaybackTimestamp,
+  formatSignedSeekDelta,
+} from './seek-accelerator';
 
-const SEEK_STEP_SECONDS = 10;
 const OVERLAY_IDLE_MS = 3500;
+const PROGRESS_SAVE_INTERVAL_MS = 10_000;
+const MIN_RESUME_SECONDS = 10;
+const MIN_SAVE_SECONDS = 5;
+const SEEK_COMMIT_DEBOUNCE_MS = 280;
+const SEEK_HUD_LINGER_MS = 950;
 
 interface WebkitFullscreenElement extends HTMLElement {
   webkitRequestFullscreen?: () => Promise<void> | void;
@@ -47,14 +68,17 @@ interface WebkitDocument extends Document {
   imports: [DurationPipe, FileSizePipe],
   templateUrl: './cinema-player.html',
   styleUrl: './cinema-player.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(window:keydown)': 'handleRemoteKey($event)',
+    '(window:keyup)': 'handleRemoteKeyUp($event)',
     '(document:fullscreenchange)': 'syncFullscreenState()',
     '(document:webkitfullscreenchange)': 'syncFullscreenState()',
   },
 })
 export class CinemaPlayer {
   private readonly mediaService = inject(MediaService);
+  private readonly userStateService = inject(UserStateService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly media = input.required<MediaItem>();
@@ -63,21 +87,43 @@ export class CinemaPlayer {
   protected readonly playerContainer = viewChild<ElementRef<HTMLElement>>('playerContainer');
   protected readonly videoPlayer = viewChild<ElementRef<HTMLVideoElement>>('videoPlayer');
 
+  protected readonly colorOptions = SUBTITLE_COLOR_OPTIONS;
+  protected readonly sizeOptions = SUBTITLE_SIZE_OPTIONS;
+  protected readonly bgOptions = SUBTITLE_BG_OPTIONS;
+  protected readonly preferences = this.userStateService.preferences;
+
   protected readonly details = signal<MediaDetails | null>(null);
   protected readonly selectedAudioIndex = signal<number | null>(null);
   protected readonly selectedSubtitleId = signal<string | null>(null);
   protected readonly isFullscreen = signal(false);
   protected readonly controlsVisible = signal(true);
+  protected readonly settingsOpen = signal(false);
   protected readonly isPlaying = signal(true);
   protected readonly statusMessage = signal<string | null>('Carregando vídeo...');
 
+  protected readonly seekHudVisible = signal(false);
+  protected readonly seekDirection = signal<1 | -1>(1);
+  protected readonly seekTargetSeconds = signal(0);
+  protected readonly seekDurationSeconds = signal(0);
+  protected readonly seekDeltaSeconds = signal(0);
+  protected readonly seekStepSeconds = signal(BASE_SEEK_STEP_SECONDS);
+
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
+  private seekCommitTimer: ReturnType<typeof setTimeout> | null = null;
+  private seekHudTimer: ReturnType<typeof setTimeout> | null = null;
   private hlsInstance: Hls | null = null;
   private attachedSourceUrl: string | null = null;
   private pendingSeekSeconds: number | null = null;
   private attachSequence = 0;
   private isApplyingTrackMode = false;
   private listenedTextTracks: TextTrackList | null = null;
+  private lastProgressSavedMs = 0;
+
+  private seekHoldDirection: 1 | -1 | null = null;
+  private seekHoldStartMs = 0;
+  private seekOriginSeconds = 0;
+  private seekPreviewSeconds = 0;
+  private isHoldingSeek = false;
 
   private readonly onNativeTextTracksChange = (): void => {
     if (this.isApplyingTrackMode) {
@@ -101,6 +147,16 @@ export class CinemaPlayer {
       this.selectedSubtitleId.set(nextId);
     }
   };
+
+  protected readonly videoCueClasses = computed(() => {
+    const prefs = this.preferences();
+    return [
+      'cinema-video',
+      `cue-color-${prefs.subtitleColor}`,
+      `cue-size-${prefs.subtitleSize}`,
+      `cue-bg-${prefs.subtitleBackground}`,
+    ].join(' ');
+  });
 
   protected readonly directStreamUrl = computed(() =>
     this.mediaService.getStreamUrl(this.media().id),
@@ -145,26 +201,79 @@ export class CinemaPlayer {
     return height ? `${height}p` : null;
   });
 
+  protected readonly seekDeltaLabel = computed(() =>
+    formatSignedSeekDelta(this.seekDeltaSeconds()),
+  );
+
+  protected readonly seekTargetLabel = computed(() =>
+    formatPlaybackTimestamp(this.seekTargetSeconds()),
+  );
+
+  protected readonly seekDurationLabel = computed(() => {
+    const dur = this.seekDurationSeconds();
+    return dur > 0 ? formatPlaybackTimestamp(dur) : null;
+  });
+
+  protected readonly seekProgressPercent = computed(() => {
+    const dur = this.seekDurationSeconds();
+    if (dur <= 0) {
+      return 0;
+    }
+    return Math.min(100, Math.max(0, (this.seekTargetSeconds() / dur) * 100));
+  });
+
+  protected readonly seekSpeedBadge = computed(() => {
+    const step = this.seekStepSeconds();
+    return step > BASE_SEEK_STEP_SECONDS ? `${step}s / pulso` : null;
+  });
+
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.clearHideTimer();
+      this.clearSeekTimers();
       this.destroyHls();
       this.detachTextTracksListener();
     });
 
     effect((onCleanup) => {
       const mediaId = this.media().id;
-      untracked(() => this.revealControls());
+      untracked(() => {
+        this.settingsOpen.set(false);
+        this.lastProgressSavedMs = 0;
+        this.revealControls();
+      });
 
       const sub = this.mediaService.getMediaDetails(mediaId).subscribe({
         next: (mediaDetails) => {
           this.details.set(mediaDetails);
-          const defaultAudio =
-            mediaDetails.audioTracks.find((a) => a.defaultTrack) ?? mediaDetails.audioTracks[0];
-          this.selectedAudioIndex.set(defaultAudio ? defaultAudio.audioIndex : 0);
+          const prefs = untracked(() => this.userStateService.preferences());
+          const saved = untracked(() => this.userStateService.getProgress(mediaId));
+          const hasResume =
+            saved !== null && !saved.completed && saved.positionSeconds >= MIN_RESUME_SECONDS;
 
-          const defaultSub = mediaDetails.subtitles.find((s) => s.textBased && s.defaultTrack);
-          this.selectedSubtitleId.set(defaultSub ? defaultSub.id : null);
+          if (hasResume) {
+            this.pendingSeekSeconds = saved.positionSeconds;
+            this.statusMessage.set(
+              `Retomando de ${formatPlaybackTimestamp(saved.positionSeconds)}...`,
+            );
+          }
+
+          this.selectedAudioIndex.set(
+            this.pickInitialAudioIndex(
+              mediaDetails.audioTracks,
+              hasResume ? saved.audioIndex : null,
+              prefs.preferredAudioLanguage,
+            ),
+          );
+
+          const textSubs = mediaDetails.subtitles.filter((s) => s.textBased);
+          this.selectedSubtitleId.set(
+            this.pickInitialSubtitleId(
+              textSubs,
+              hasResume ? saved : null,
+              prefs.preferredSubtitleLanguage,
+            ),
+          );
         },
         error: () => {
           this.details.set(null);
@@ -215,20 +324,51 @@ export class CinemaPlayer {
     return this.mediaService.getSubtitleUrl(this.media().id, trackId);
   }
 
-  protected cycleAudioTrack(): void {
-    const tracks = this.audioTracks();
-    if (tracks.length <= 1) {
+  protected formatAudioLabel(track: AudioTrack): string {
+    const lang = track.language ? track.language.toUpperCase() : null;
+    if (track.title && lang) {
+      return `${track.title} (${lang})`;
+    }
+    if (track.title) {
+      return track.title;
+    }
+    if (lang) {
+      return lang;
+    }
+    return `Faixa ${track.audioIndex + 1}`;
+  }
+
+  protected selectAudioTrack(audioIndex: number): void {
+    if (this.selectedAudioIndex() === audioIndex) {
       return;
     }
     const video = this.videoPlayer()?.nativeElement;
     if (video && Number.isFinite(video.currentTime) && video.currentTime > 1) {
       this.pendingSeekSeconds = video.currentTime;
     }
+    const target = this.audioTracks().find((t) => t.audioIndex === audioIndex);
+    if (target) {
+      this.statusMessage.set(`Trocando áudio para ${this.formatAudioLabel(target)}...`);
+    }
+    this.selectedAudioIndex.set(audioIndex);
+    this.persistCurrentProgress(true);
+    this.revealControls();
+  }
+
+  protected cycleAudioTrack(): void {
+    const tracks = this.audioTracks();
+    if (tracks.length <= 1) {
+      return;
+    }
     const currentIndex = this.selectedAudioIndex() ?? tracks[0].audioIndex;
     const pos = tracks.findIndex((t) => t.audioIndex === currentIndex);
     const next = tracks[(pos + 1) % tracks.length];
-    this.statusMessage.set(`Trocando áudio para ${this.formatAudioLabel(next)}...`);
-    this.selectedAudioIndex.set(next.audioIndex);
+    this.selectAudioTrack(next.audioIndex);
+  }
+
+  protected selectSubtitle(trackId: string | null): void {
+    this.selectedSubtitleId.set(trackId);
+    this.persistCurrentProgress(true);
     this.revealControls();
   }
 
@@ -239,12 +379,51 @@ export class CinemaPlayer {
     }
     const currentId = this.selectedSubtitleId();
     if (!currentId) {
-      this.selectedSubtitleId.set(tracks[0].id);
+      this.selectSubtitle(tracks[0].id);
     } else {
       const currentIndex = tracks.findIndex((t) => t.id === currentId);
       const nextTrack = tracks[currentIndex + 1];
-      this.selectedSubtitleId.set(nextTrack ? nextTrack.id : null);
+      this.selectSubtitle(nextTrack ? nextTrack.id : null);
     }
+  }
+
+  protected toggleSettings(): void {
+    const next = !this.settingsOpen();
+    this.settingsOpen.set(next);
+    if (next) {
+      this.clearHideTimer();
+      this.controlsVisible.set(true);
+      queueMicrotask(() => {
+        const firstControl = this.playerContainer()?.nativeElement.querySelector<HTMLElement>(
+          '.settings-drawer [data-tv-focusable="true"]',
+        );
+        firstControl?.focus();
+      });
+    } else {
+      this.revealControls();
+    }
+  }
+
+  protected setSubtitleColor(subtitleColor: SubtitleColor): void {
+    this.userStateService.updatePreferences({ subtitleColor });
+  }
+
+  protected setSubtitleSize(subtitleSize: SubtitleSize): void {
+    this.userStateService.updatePreferences({ subtitleSize });
+  }
+
+  protected setSubtitleBackground(subtitleBackground: SubtitleBackground): void {
+    this.userStateService.updatePreferences({ subtitleBackground });
+  }
+
+  protected restartFromBeginning(): void {
+    const video = this.videoPlayer()?.nativeElement;
+    if (video) {
+      video.currentTime = 0;
+    }
+    this.userStateService.clearProgress(this.media().id);
+    this.settingsOpen.set(false);
+    this.statusMessage.set('Recomeçando do início...');
     this.revealControls();
   }
 
@@ -272,6 +451,7 @@ export class CinemaPlayer {
 
   protected toggleControls(): void {
     if (this.controlsVisible()) {
+      this.settingsOpen.set(false);
       this.clearHideTimer();
       this.controlsVisible.set(false);
     } else {
@@ -284,7 +464,9 @@ export class CinemaPlayer {
   }
 
   protected closePlayer(): void {
+    this.persistCurrentProgress(true);
     this.clearHideTimer();
+    this.clearSeekTimers();
     this.exitFullscreen();
     this.destroyHls();
     this.detachTextTracksListener();
@@ -314,6 +496,11 @@ export class CinemaPlayer {
     this.isPlaying.set(false);
     this.clearHideTimer();
     this.controlsVisible.set(true);
+    this.persistCurrentProgress(true);
+  }
+
+  protected onTimeUpdate(): void {
+    this.persistCurrentProgress(false);
   }
 
   protected syncFullscreenState(): void {
@@ -332,7 +519,31 @@ export class CinemaPlayer {
 
     if (isBackKey(event)) {
       event.preventDefault();
+      if (this.settingsOpen()) {
+        this.settingsOpen.set(false);
+        this.revealControls();
+        return;
+      }
       this.closePlayer();
+      return;
+    }
+
+    if (event.key === 's' || event.key === 'S') {
+      event.preventDefault();
+      this.toggleSettings();
+      return;
+    }
+
+    if (this.settingsOpen()) {
+      if (
+        event.key === 'ArrowUp' ||
+        event.key === 'ArrowDown' ||
+        event.key === 'ArrowLeft' ||
+        event.key === 'ArrowRight'
+      ) {
+        event.preventDefault();
+        this.moveFocusInsideDrawer(event.key);
+      }
       return;
     }
 
@@ -367,14 +578,213 @@ export class CinemaPlayer {
       video.pause();
     } else if (event.key === 'ArrowRight' || event.keyCode === WEBOS_KEY_CODES.FAST_FORWARD) {
       event.preventDefault();
-      video.currentTime = Math.min(
-        video.duration || Infinity,
-        video.currentTime + SEEK_STEP_SECONDS,
-      );
+      this.handleSeekKeyDown(video, 1, event.repeat);
     } else if (event.key === 'ArrowLeft' || event.keyCode === WEBOS_KEY_CODES.REWIND) {
       event.preventDefault();
-      video.currentTime = Math.max(0, video.currentTime - SEEK_STEP_SECONDS);
+      this.handleSeekKeyDown(video, -1, event.repeat);
     }
+  }
+
+  protected handleRemoteKeyUp(event: KeyboardEvent): void {
+    const isRight = event.key === 'ArrowRight' || event.keyCode === WEBOS_KEY_CODES.FAST_FORWARD;
+    const isLeft = event.key === 'ArrowLeft' || event.keyCode === WEBOS_KEY_CODES.REWIND;
+    if (!isRight && !isLeft) {
+      return;
+    }
+
+    if (this.isHoldingSeek) {
+      this.commitAcceleratedSeek();
+    }
+    this.seekHoldDirection = null;
+  }
+
+  private handleSeekKeyDown(video: HTMLVideoElement, direction: 1 | -1, isRepeat: boolean): void {
+    const duration = this.resolveDurationSeconds(video);
+    const maxTime = duration > 0 ? duration : Number.POSITIVE_INFINITY;
+    const now = Date.now();
+
+    if (!isRepeat || this.seekHoldDirection !== direction) {
+      if (this.isHoldingSeek) {
+        this.commitAcceleratedSeek();
+      }
+      const origin = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      const target = Math.min(maxTime, Math.max(0, origin + direction * BASE_SEEK_STEP_SECONDS));
+      video.currentTime = target;
+
+      this.seekHoldDirection = direction;
+      this.seekHoldStartMs = now;
+      this.seekOriginSeconds = origin;
+      this.seekPreviewSeconds = target;
+      this.isHoldingSeek = false;
+
+      this.updateSeekHud(direction, target, duration, target - origin, BASE_SEEK_STEP_SECONDS);
+      this.scheduleSeekHudHide();
+      return;
+    }
+
+    this.isHoldingSeek = true;
+    const step = computeAcceleratedStepSeconds(now - this.seekHoldStartMs);
+    const target = Math.min(maxTime, Math.max(0, this.seekPreviewSeconds + direction * step));
+    this.seekPreviewSeconds = target;
+
+    this.updateSeekHud(direction, target, duration, target - this.seekOriginSeconds, step);
+    this.clearSeekHudTimer();
+    this.clearSeekCommitTimer();
+    this.seekCommitTimer = setTimeout(() => {
+      this.commitAcceleratedSeek();
+      this.seekHoldDirection = null;
+    }, SEEK_COMMIT_DEBOUNCE_MS);
+  }
+
+  private commitAcceleratedSeek(): void {
+    this.clearSeekCommitTimer();
+    if (!this.isHoldingSeek) {
+      return;
+    }
+    this.isHoldingSeek = false;
+    const video = this.videoPlayer()?.nativeElement;
+    if (video) {
+      video.currentTime = this.seekPreviewSeconds;
+      this.persistCurrentProgress(true);
+    }
+    this.scheduleSeekHudHide();
+  }
+
+  private updateSeekHud(
+    direction: 1 | -1,
+    targetSeconds: number,
+    durationSeconds: number,
+    deltaSeconds: number,
+    stepSeconds: number,
+  ): void {
+    this.seekDirection.set(direction);
+    this.seekTargetSeconds.set(targetSeconds);
+    this.seekDurationSeconds.set(durationSeconds);
+    this.seekDeltaSeconds.set(deltaSeconds);
+    this.seekStepSeconds.set(stepSeconds);
+    this.seekHudVisible.set(true);
+  }
+
+  private scheduleSeekHudHide(): void {
+    this.clearSeekHudTimer();
+    this.seekHudTimer = setTimeout(() => {
+      this.seekHudVisible.set(false);
+    }, SEEK_HUD_LINGER_MS);
+  }
+
+  private clearSeekCommitTimer(): void {
+    if (this.seekCommitTimer !== null) {
+      clearTimeout(this.seekCommitTimer);
+      this.seekCommitTimer = null;
+    }
+  }
+
+  private clearSeekHudTimer(): void {
+    if (this.seekHudTimer !== null) {
+      clearTimeout(this.seekHudTimer);
+      this.seekHudTimer = null;
+    }
+  }
+
+  private clearSeekTimers(): void {
+    this.clearSeekCommitTimer();
+    this.clearSeekHudTimer();
+  }
+
+  private moveFocusInsideDrawer(direction: string): void {
+    const container = this.playerContainer()?.nativeElement;
+    if (!container) {
+      return;
+    }
+    const focusables = Array.from(
+      container.querySelectorAll<HTMLElement>('.settings-drawer [data-tv-focusable="true"]'),
+    );
+    if (focusables.length === 0) {
+      return;
+    }
+    const active = document.activeElement as HTMLElement | null;
+    const index = active ? focusables.indexOf(active) : -1;
+    const step = direction === 'ArrowRight' || direction === 'ArrowDown' ? 1 : -1;
+    const nextIndex = index === -1 ? 0 : (index + step + focusables.length) % focusables.length;
+    focusables[nextIndex].focus();
+  }
+
+  private pickInitialAudioIndex(
+    tracks: AudioTrack[],
+    savedAudioIndex: number | null,
+    preferredLanguage: string,
+  ): number {
+    if (tracks.length === 0) {
+      return 0;
+    }
+    if (savedAudioIndex !== null && tracks.some((t) => t.audioIndex === savedAudioIndex)) {
+      return savedAudioIndex;
+    }
+    if (preferredLanguage !== 'auto') {
+      const matched = tracks.find((t) =>
+        matchesLanguagePreference(t.language, t.title, preferredLanguage),
+      );
+      if (matched) {
+        return matched.audioIndex;
+      }
+    }
+    const defaultTrack = tracks.find((t) => t.defaultTrack) ?? tracks[0];
+    return defaultTrack.audioIndex;
+  }
+
+  private pickInitialSubtitleId(
+    textSubs: SubtitleTrack[],
+    savedProgress: { subtitleId: string | null } | null,
+    preferredLanguage: string,
+  ): string | null {
+    if (textSubs.length === 0) {
+      return null;
+    }
+    if (savedProgress !== null) {
+      if (savedProgress.subtitleId === null) {
+        return null;
+      }
+      if (textSubs.some((s) => s.id === savedProgress.subtitleId)) {
+        return savedProgress.subtitleId;
+      }
+    }
+    if (preferredLanguage === 'off') {
+      return null;
+    }
+    if (preferredLanguage !== 'auto') {
+      const matched = textSubs.find((s) =>
+        matchesLanguagePreference(s.language, s.label, preferredLanguage),
+      );
+      if (matched) {
+        return matched.id;
+      }
+    }
+    return textSubs.find((s) => s.defaultTrack)?.id ?? null;
+  }
+
+  private resolveDurationSeconds(video: HTMLVideoElement): number {
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      return video.duration;
+    }
+    return this.details()?.durationSeconds ?? 0;
+  }
+
+  private persistCurrentProgress(force: boolean): void {
+    const video = this.videoPlayer()?.nativeElement;
+    if (!video || !Number.isFinite(video.currentTime) || video.currentTime < MIN_SAVE_SECONDS) {
+      return;
+    }
+    const now = Date.now();
+    if (!force && now - this.lastProgressSavedMs < PROGRESS_SAVE_INTERVAL_MS) {
+      return;
+    }
+    this.lastProgressSavedMs = now;
+    this.userStateService.saveProgress(this.media().id, {
+      positionSeconds: Math.floor(video.currentTime),
+      durationSeconds: Math.floor(this.resolveDurationSeconds(video)),
+      audioIndex: this.selectedAudioIndex(),
+      subtitleId: this.selectedSubtitleId(),
+    });
   }
 
   private async attachSource(video: HTMLVideoElement, hlsUrl: string): Promise<void> {
@@ -477,20 +887,6 @@ export class CinemaPlayer {
     this.listenedTextTracks = null;
   }
 
-  private formatAudioLabel(track: AudioTrack): string {
-    const lang = track.language ? track.language.toUpperCase() : null;
-    if (track.title && lang) {
-      return `${track.title} (${lang})`;
-    }
-    if (track.title) {
-      return track.title;
-    }
-    if (lang) {
-      return lang;
-    }
-    return `Faixa ${track.audioIndex + 1}`;
-  }
-
   private exitFullscreen(): void {
     const doc = document as WebkitDocument;
     if (doc.fullscreenElement && doc.exitFullscreen) {
@@ -502,7 +898,7 @@ export class CinemaPlayer {
 
   private scheduleAutoHide(): void {
     this.clearHideTimer();
-    if (!this.isPlaying()) {
+    if (!this.isPlaying() || this.settingsOpen()) {
       return;
     }
     this.hideTimer = setTimeout(() => {

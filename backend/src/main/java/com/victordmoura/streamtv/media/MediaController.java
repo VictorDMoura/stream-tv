@@ -27,17 +27,20 @@ public class MediaController {
 	private final MediaStreamService streamService;
 	private final MediaProbeService probeService;
 	private final SubtitleService subtitleService;
+	private final PreviewFrameService previewFrameService;
 
 	public MediaController(
 			MediaCatalogService catalogService,
 			MediaStreamService streamService,
 			MediaProbeService probeService,
-			SubtitleService subtitleService
+			SubtitleService subtitleService,
+			PreviewFrameService previewFrameService
 	) {
 		this.catalogService = catalogService;
 		this.streamService = streamService;
 		this.probeService = probeService;
 		this.subtitleService = subtitleService;
+		this.previewFrameService = previewFrameService;
 	}
 
 	@GetMapping
@@ -91,5 +94,16 @@ public class MediaController {
 				.cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS))
 				.contentType(TEXT_VTT_UTF8)
 				.body(webVtt);
+	}
+
+	@GetMapping("/{id}/preview-frame")
+	public ResponseEntity<Resource> getPreviewFrame(@PathVariable String id) {
+		MediaAsset asset = catalogService.resolveAsset(id);
+		MediaProbeInfo probeInfo = probeService.probe(asset);
+		Resource frame = previewFrameService.resolvePreviewFrame(asset, probeInfo);
+		return ResponseEntity.ok()
+				.cacheControl(CacheControl.maxAge(7, TimeUnit.DAYS).cachePublic())
+				.contentType(MediaType.IMAGE_JPEG)
+				.body(frame);
 	}
 }

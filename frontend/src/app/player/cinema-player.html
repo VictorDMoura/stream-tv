@@ -7,7 +7,7 @@
 >
   <video
     #videoPlayer
-    class="cinema-video"
+    [class]="videoCueClasses()"
     crossorigin="anonymous"
     controls
     controlsList="nodownload noremoteplayback noplaybackrate"
@@ -18,6 +18,7 @@
     (canplay)="onCanPlay()"
     (play)="onPlay()"
     (pause)="onPause()"
+    (timeupdate)="onTimeUpdate()"
     (contextmenu)="blockContextMenu($event)"
   >
     @for (track of selectableSubtitles(); track track.id) {
@@ -29,6 +30,30 @@
       />
     }
   </video>
+
+  @if (seekHudVisible()) {
+    <div class="seek-hud" role="status" aria-live="polite">
+      <div class="seek-hud-top">
+        <span class="seek-delta">
+          {{ seekDirection() > 0 ? '⏩' : '⏪' }} {{ seekDeltaLabel() }}
+        </span>
+        @if (seekSpeedBadge(); as speed) {
+          <span class="seek-speed-pill">{{ speed }}</span>
+        }
+      </div>
+      <div class="seek-time">
+        <strong>{{ seekTargetLabel() }}</strong>
+        @if (seekDurationLabel(); as total) {
+          <span>/ {{ total }}</span>
+        }
+      </div>
+      @if (seekDurationSeconds() > 0) {
+        <div class="seek-bar" aria-hidden="true">
+          <span class="seek-bar-fill" [style.width.%]="seekProgressPercent()"></span>
+        </div>
+      }
+    </div>
+  }
 
   @if (statusMessage(); as status) {
     <div class="status-pill" role="status" aria-live="polite">
@@ -104,6 +129,18 @@
 
       <button
         type="button"
+        class="cinema-btn"
+        [class.cinema-btn-primary]="settingsOpen()"
+        [attr.aria-expanded]="settingsOpen()"
+        data-tv-focusable="true"
+        (click)="toggleSettings()"
+        (focus)="revealControls()"
+      >
+        ⚙ Ajustes
+      </button>
+
+      <button
+        type="button"
         class="cinema-btn cinema-btn-primary"
         data-tv-focusable="true"
         (click)="toggleFullscreen()"
@@ -114,4 +151,135 @@
       </button>
     </div>
   </header>
+
+  @if (settingsOpen()) {
+    <aside class="settings-drawer" aria-label="Ajustes rápidos durante o filme">
+      <div class="drawer-head">
+        <h2>Ajustes ao vivo</h2>
+        <button
+          type="button"
+          class="cinema-btn drawer-close"
+          data-tv-focusable="true"
+          aria-label="Fechar ajustes"
+          (click)="toggleSettings()"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div class="drawer-group">
+        <h3>Cor da legenda</h3>
+        <div class="choice-grid">
+          @for (opt of colorOptions; track opt.value) {
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="preferences().subtitleColor === opt.value"
+              data-tv-focusable="true"
+              (click)="setSubtitleColor(opt.value)"
+            >
+              @if (opt.swatch) {
+                <span
+                  class="color-swatch"
+                  [style.background]="opt.swatch"
+                  aria-hidden="true"
+                ></span>
+              }
+              <span>{{ opt.label }}</span>
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="drawer-group">
+        <h3>Tamanho</h3>
+        <div class="choice-grid">
+          @for (opt of sizeOptions; track opt.value) {
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="preferences().subtitleSize === opt.value"
+              data-tv-focusable="true"
+              (click)="setSubtitleSize(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="drawer-group">
+        <h3>Fundo</h3>
+        <div class="choice-grid">
+          @for (opt of bgOptions; track opt.value) {
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="preferences().subtitleBackground === opt.value"
+              data-tv-focusable="true"
+              (click)="setSubtitleBackground(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (audioTracks().length > 1) {
+        <div class="drawer-group">
+          <h3>Áudio</h3>
+          <div class="choice-grid">
+            @for (track of audioTracks(); track track.audioIndex) {
+              <button
+                type="button"
+                class="choice-pill"
+                [class.is-selected]="selectedAudioIndex() === track.audioIndex"
+                data-tv-focusable="true"
+                (click)="selectAudioTrack(track.audioIndex)"
+              >
+                {{ formatAudioLabel(track) }}
+              </button>
+            }
+          </div>
+        </div>
+      }
+
+      @if (selectableSubtitles().length > 0) {
+        <div class="drawer-group">
+          <h3>Legenda</h3>
+          <div class="choice-grid">
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="selectedSubtitleId() === null"
+              data-tv-focusable="true"
+              (click)="selectSubtitle(null)"
+            >
+              Desativada
+            </button>
+            @for (track of selectableSubtitles(); track track.id) {
+              <button
+                type="button"
+                class="choice-pill"
+                [class.is-selected]="selectedSubtitleId() === track.id"
+                data-tv-focusable="true"
+                (click)="selectSubtitle(track.id)"
+              >
+                {{ track.label }}
+              </button>
+            }
+          </div>
+        </div>
+      }
+
+      <button
+        type="button"
+        class="cinema-btn drawer-restart"
+        data-tv-focusable="true"
+        (click)="restartFromBeginning()"
+      >
+        ↺ Recomeçar do início
+      </button>
+    </aside>
+  }
 </section>
