@@ -36,6 +36,10 @@ streamtv:
     hls-session-idle-minutes: 30
   web:
     static-dir: ${STREAMTV_WEB_DIR:}
+  monitoring:
+    loopback-only: ${STREAMTV_MONITORING_LOOPBACK_ONLY:true}
+    active-session-ttl-seconds: 45
+    recent-events-limit: 40
   cors:
     allowed-origin-patterns:
       - "*"

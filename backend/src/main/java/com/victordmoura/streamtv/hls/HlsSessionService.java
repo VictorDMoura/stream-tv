@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -62,7 +63,7 @@ public class HlsSessionService {
 			}
 
 			if (isCompletedPlaylistOnDisk(playlistPath)) {
-				sessions.put(key, ManagedSession.completed(sessionDir));
+				sessions.put(key, ManagedSession.completed(sessionDir, asset.item().title()));
 				return new FileSystemResource(playlistPath);
 			}
 
@@ -134,6 +135,25 @@ public class HlsSessionService {
 		sessions.clear();
 	}
 
+	public List<ActiveHlsSession> listActiveSessions() {
+		return sessions.entrySet().stream()
+				.map(entry -> new ActiveHlsSession(
+						entry.getKey().mediaId(),
+						entry.getValue().mediaTitle(),
+						entry.getKey().audioIndex(),
+						entry.getValue().isRunning(),
+						entry.getValue().pidOrMinusOne(),
+						entry.getValue().lastAccessed()
+				))
+				.sorted(Comparator.comparing(ActiveHlsSession::running)
+						.reversed()
+						.thenComparing(
+								ActiveHlsSession::lastAccessed,
+								Comparator.reverseOrder()
+						))
+				.toList();
+	}
+
 	private void validateAudioIndex(MediaProbeInfo probeInfo, int audioIndex) {
 		if (audioIndex < 0) {
 			throw new AudioTrackNotFoundException(audioIndex);
@@ -164,7 +184,7 @@ public class HlsSessionService {
 					asset.filePath(), probeInfo, audioIndex, sessionDir
 			);
 			HlsProcessLauncher.HlsProcessHandle handle = processLauncher.start(command);
-			sessions.put(key, ManagedSession.running(sessionDir, handle));
+			sessions.put(key, ManagedSession.running(sessionDir, asset.item().title(), handle));
 		}
 		catch (IOException ex) {
 			log.warn(
@@ -272,31 +292,55 @@ public class HlsSessionService {
 				.resolve("a" + key.audioIndex() + "-" + key.lastModifiedMillis());
 	}
 
+	public record ActiveHlsSession(
+			String mediaId,
+			String mediaTitle,
+			int audioIndex,
+			boolean running,
+			long pid,
+			Instant lastAccessed
+	) {
+	}
+
 	private record SessionKey(String mediaId, int audioIndex, long lastModifiedMillis) {
 	}
 
 	private static final class ManagedSession {
 
 		private final Path sessionDir;
+		private final String mediaTitle;
 		private final HlsProcessLauncher.HlsProcessHandle handle;
 		private final AtomicReference<Instant> lastAccessed;
 
-		private ManagedSession(Path sessionDir, HlsProcessLauncher.HlsProcessHandle handle) {
+		private ManagedSession(Path sessionDir, String mediaTitle, HlsProcessLauncher.HlsProcessHandle handle) {
 			this.sessionDir = sessionDir;
+			this.mediaTitle = mediaTitle;
 			this.handle = handle;
 			this.lastAccessed = new AtomicReference<>(Instant.now());
 		}
 
-		private static ManagedSession running(Path sessionDir, HlsProcessLauncher.HlsProcessHandle handle) {
-			return new ManagedSession(sessionDir, handle);
+		private static ManagedSession running(
+				Path sessionDir,
+				String mediaTitle,
+				HlsProcessLauncher.HlsProcessHandle handle
+		) {
+			return new ManagedSession(sessionDir, mediaTitle, handle);
 		}
 
-		private static ManagedSession completed(Path sessionDir) {
-			return new ManagedSession(sessionDir, null);
+		private static ManagedSession completed(Path sessionDir, String mediaTitle) {
+			return new ManagedSession(sessionDir, mediaTitle, null);
+		}
+
+		private String mediaTitle() {
+			return mediaTitle;
 		}
 
 		private boolean isRunning() {
 			return handle != null && handle.isAlive();
+		}
+
+		private long pidOrMinusOne() {
+			return handle != null && handle.isAlive() ? handle.pidOrMinusOne() : -1L;
 		}
 
 		private Instant lastAccessed() {

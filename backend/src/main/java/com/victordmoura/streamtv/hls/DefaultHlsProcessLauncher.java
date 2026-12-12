@@ -62,6 +62,11 @@ public class DefaultHlsProcessLauncher implements HlsProcessLauncher {
 		}
 
 		@Override
+		public long pidOrMinusOne() {
+			return process.pid();
+		}
+
+		@Override
 		public void stop() {
 			if (!process.isAlive()) {
 				return;

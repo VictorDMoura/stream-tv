@@ -18,7 +18,7 @@ $pidFile = Join-Path $distDir 'run\stream-tv.pid'
 
 $running = Get-RunningStreamTvProcess -PidFile $pidFile
 if ($running) {
-  throw "Stream TV esta rodando em background (PID $($running.Id)). Pare antes com .\scripts\stop-background.ps1."
+  throw "Stream TV esta rodando em background (PID $($running.Id)). Pare antes com .\scripts\windows\stop-background.ps1."
 }
 
 $javaHome = Resolve-JavaHome
@@ -112,5 +112,7 @@ Write-Host "  - Frontend estatico: $webOutDir ($webSizeKb KB)"
 Write-Host "  - Backend extraido : $appOutDir"
 Write-Host "  - Cache CDS        : $cdsInfo"
 Write-Host ''
-Write-Host 'Para iniciar em background:' -ForegroundColor Cyan
-Write-Host '  .\scripts\start-background.ps1 -MediaDir "D:\caminho\dos\filmes"'
+Write-Host 'Proximos comandos:' -ForegroundColor Cyan
+Write-Host '  .\scripts\windows\start-background.ps1 -MediaDir "C:\caminho\dos\filmes"'
+Write-Host '  .\scripts\windows\start-background.ps1 -MediaDir "C:\caminho\dos\filmes" -Dashboard'
+Write-Host '  .\scripts\windows\dashboard.ps1'

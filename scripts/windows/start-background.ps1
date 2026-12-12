@@ -2,7 +2,9 @@ param(
   [string]$MediaDir,
   [int]$Port = 8080,
   [int]$MaxHeapMB = 128,
-  [string]$CacheDir
+  [string]$CacheDir,
+  [switch]$Dashboard,
+  [switch]$NewDashboardWindow
 )
 
 Set-StrictMode -Version Latest
@@ -18,16 +20,23 @@ $runDir = Join-Path $distDir 'run'
 $pidFile = Join-Path $runDir 'stream-tv.pid'
 $runtimeFile = Join-Path $runDir 'runtime.json'
 $logFile = Join-Path $runDir 'stream-tv.log'
+$dashboardScript = Join-Path $PSScriptRoot 'dashboard.ps1'
 
 if (-not (Test-Path $appDir) -or -not (Test-Path (Join-Path $webDir 'index.html'))) {
-  throw 'Distribuicao nao encontrada em dist\. Execute primeiro: .\scripts\build-dist.ps1'
+  throw 'Distribuicao nao encontrada em dist\. Execute primeiro: .\scripts\windows\build-dist.ps1'
 }
 
 $existing = Get-RunningStreamTvProcess -PidFile $pidFile
 if ($existing) {
   $ramMb = [math]::Round($existing.WorkingSet64 / 1MB, 1)
   Write-Host "Stream TV ja esta rodando em background (PID $($existing.Id), RAM $ramMb MB)." -ForegroundColor Yellow
-  Write-Host 'Use .\scripts\status-background.ps1 para detalhes ou .\scripts\stop-background.ps1 para encerrar.'
+  if ($NewDashboardWindow) {
+    Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$dashboardScript`" -Port $Port"
+  } elseif ($Dashboard) {
+    & $dashboardScript -Port $Port
+  } else {
+    Write-Host 'Use .\scripts\windows\dashboard.ps1 para abrir o painel ou .\scripts\windows\stop-background.ps1 para encerrar.'
+  }
   exit 0
 }
 
@@ -41,7 +50,6 @@ if (-not $MediaDir) {
     }
   }
 }
-
 if ($MediaDir.Length -gt 3 -and $MediaDir.EndsWith('\')) {
   $MediaDir = $MediaDir.TrimEnd('\')
 }
@@ -153,3 +161,10 @@ Write-Host "  - Midia    : $MediaDir"
 Write-Host "  - Local PC : http://localhost:$Port"
 Write-Host "  - TV LG    : http://${lanIp}:$Port"
 Write-Host "  - Log      : $logFile"
+Write-Host "  - Painel   : .\scripts\windows\dashboard.ps1 (pode abrir e fechar sem parar o servidor)"
+
+if ($NewDashboardWindow) {
+  Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$dashboardScript`" -Port $Port"
+} elseif ($Dashboard) {
+  & $dashboardScript -Port $Port
+}
