@@ -5,6 +5,9 @@ spring:
 server:
   address: 0.0.0.0
   port: ${PORT:8080}
+  compression:
+    enabled: true
+    mime-types: text/html,text/xml,text/plain,text/css,text/vtt,application/javascript,application/json,application/vnd.apple.mpegurl
 
 management:
   endpoints:
@@ -31,6 +34,8 @@ streamtv:
     hls-segment-seconds: 4
     hls-startup-timeout-seconds: 20
     hls-session-idle-minutes: 30
+  web:
+    static-dir: ${STREAMTV_WEB_DIR:}
   cors:
     allowed-origin-patterns:
       - "*"
