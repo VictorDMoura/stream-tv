@@ -54,9 +54,9 @@ class HlsCommandBuilderTest {
 				Path.of("hevc.mkv"), hevc10Bit, 0, Path.of("out")
 		);
 
-		assertThat(cmd).containsSubsequence("-readrate", "2.00", "-readrate_initial_burst", "16");
-		assertThat(cmd).containsSubsequence("-c:v", "libx264", "-preset", "veryfast", "-crf", "23");
-		assertThat(cmd).contains("-threads");
+		assertThat(cmd).containsSubsequence("-readrate", "1.50", "-readrate_initial_burst", "16");
+		assertThat(cmd).containsSubsequence("-c:v", "libx264", "-preset", "superfast", "-crf", "23");
+		assertThat(cmd.stream().filter("-threads"::equals).count()).isEqualTo(2L);
 		assertThat(cmd).containsSubsequence("-pix_fmt", "yuv420p");
 		assertThat(cmd).containsSubsequence("-force_key_frames", "expr:gte(t,n_forced*4)");
 		assertThat(cmd).containsSubsequence("-muxdelay", "0", "-muxpreload", "0");

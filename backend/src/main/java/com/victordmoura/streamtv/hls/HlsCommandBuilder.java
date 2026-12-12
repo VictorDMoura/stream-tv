@@ -39,7 +39,7 @@ public class HlsCommandBuilder {
 	private static VideoEncoderDetector fixedCpuDetector(FfmpegProperties properties) {
 		return new VideoEncoderDetector(
 				properties,
-				new TranscodeProperties("cpu", 0, 2.0, 16),
+				new TranscodeProperties("cpu", 0, 1.5, 16),
 				(command, timeout) -> new com.victordmoura.streamtv.media.ProcessExecutor.ProcessResult(
 						1, "", "", false, true
 				)
@@ -155,6 +155,10 @@ public class HlsCommandBuilder {
 			command.add("-vaapi_device");
 			command.add(VAAPI_RENDER_NODE);
 		}
+		else if (encoder == VideoEncoder.LIBX264) {
+			command.add("-threads");
+			command.add(String.valueOf(transcodeProperties.resolvedSoftwareThreads()));
+		}
 
 		if (transcodeProperties.readrate() > 0.0) {
 			command.add("-readrate");
@@ -235,7 +239,7 @@ public class HlsCommandBuilder {
 				command.add("-c:v");
 				command.add("libx264");
 				command.add("-preset");
-				command.add("veryfast");
+				command.add("superfast");
 				command.add("-crf");
 				command.add("23");
 				command.add("-threads");

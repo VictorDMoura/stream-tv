@@ -24,7 +24,7 @@ public record TranscodeProperties(
 	}
 
 	public static TranscodeProperties defaults() {
-		return new TranscodeProperties("auto", 0, 2.0, 16);
+		return new TranscodeProperties("auto", 0, 1.5, 16);
 	}
 
 	public int resolvedSoftwareThreads() {

@@ -142,7 +142,7 @@ public class HlsSessionService {
 		return resolveConfinedSegment(sessionDir, segmentName);
 	}
 
-	@Scheduled(fixedDelayString = "${streamtv.ffmpeg.hls-cleanup-interval:PT5M}")
+	@Scheduled(fixedDelayString = "${streamtv.ffmpeg.hls-cleanup-interval:PT30S}")
 	public void stopIdleSessions() {
 		Instant cutoff = Instant.now().minus(Duration.ofMinutes(properties.hlsSessionIdleMinutes()));
 		sessions.forEach((key, session) -> {
