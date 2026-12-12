@@ -122,6 +122,34 @@ class MediaProbeServiceTest {
 		assertThat(info.embeddedSubtitles()).isEqualTo(List.of());
 	}
 
+	@Test
+	void fallsBackToStreamDurationTagWhenFormatDurationIsAbsent() {
+		String jsonWithoutFormatDuration = """
+				{
+				  "format": {},
+				  "streams": [
+				    {
+				      "index": 0,
+				      "codec_type": "video",
+				      "codec_name": "hevc",
+				      "width": 1920,
+				      "height": 1040,
+				      "pix_fmt": "yuv420p10le",
+				      "tags": { "DURATION-eng": "02:18:21.335000000" }
+				    }
+				  ]
+				}
+				""";
+		ProcessExecutor stubExecutor = (command, timeout) ->
+				new ProcessExecutor.ProcessResult(0, jsonWithoutFormatDuration, "", false, false);
+		FfmpegProperties props = new FfmpegProperties("ffmpeg", "ffprobe", "cache", 15, 60, 4, 20, 30);
+		MediaProbeService service = new MediaProbeService(props, stubExecutor, JsonMapper.builder().build());
+
+		MediaProbeInfo info = service.probe(sampleAsset());
+
+		assertThat(info.durationSeconds()).isCloseTo(8301.335, org.assertj.core.data.Offset.offset(0.01));
+	}
+
 	private MediaAsset sampleAsset() {
 		MediaItem item = new MediaItem(
 				"media-1",

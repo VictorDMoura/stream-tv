@@ -1,18 +1,21 @@
 package com.victordmoura.streamtv.hls;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import com.victordmoura.streamtv.config.FfmpegProperties;
 import com.victordmoura.streamtv.media.MediaAsset;
@@ -20,6 +23,7 @@ import com.victordmoura.streamtv.media.MediaProbeInfo;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -29,8 +33,10 @@ import org.springframework.stereotype.Service;
 public class HlsSessionService {
 
 	private static final Logger log = LoggerFactory.getLogger(HlsSessionService.class);
-	private static final Pattern SAFE_SEGMENT_PATTERN = Pattern.compile("^seg_\\d{5}\\.ts$");
-	private static final long POLL_INTERVAL_MS = 150L;
+	private static final Pattern SAFE_SEGMENT_PATTERN = Pattern.compile("^seg_(\\d{5})\\.ts$");
+	private static final long POLL_INTERVAL_MS = 120L;
+	private static final int SEEK_LOOKAHEAD_SEGMENTS = 6;
+	private static final String VOD_INTERNAL_PLAYLIST = "ffmpeg.m3u8";
 
 	private final FfmpegProperties properties;
 	private final HlsCommandBuilder commandBuilder;
@@ -52,8 +58,12 @@ public class HlsSessionService {
 		validateAudioIndex(probeInfo, audioIndex);
 		SessionKey key = sessionKey(asset, audioIndex);
 		Path sessionDir = resolveSessionDir(key);
-		Path playlistPath = sessionDir.resolve("index.m3u8");
 
+		if (useSyntheticVod(probeInfo)) {
+			return resolveSyntheticVodPlaylist(key, asset, probeInfo, audioIndex, sessionDir);
+		}
+
+		Path playlistPath = sessionDir.resolve("index.m3u8");
 		Object lock = locks.computeIfAbsent(key, ignored -> new Object());
 		synchronized (lock) {
 			ManagedSession existing = sessions.get(key);
@@ -72,7 +82,9 @@ public class HlsSessionService {
 			stopOtherAudioSessionsForMedia(asset.item().id(), audioIndex);
 
 			if (existing == null || !existing.isRunning()) {
-				startFfmpegSession(key, asset, probeInfo, audioIndex, sessionDir);
+				startFfmpegSession(
+						key, asset, probeInfo, audioIndex, sessionDir, 0, "index.m3u8", true
+				);
 			}
 		}
 
@@ -81,13 +93,27 @@ public class HlsSessionService {
 	}
 
 	public Resource resolveSegment(MediaAsset asset, int audioIndex, String segmentName) {
-		if (segmentName == null || !SAFE_SEGMENT_PATTERN.matcher(segmentName).matches()) {
-			throw new HlsSegmentNotFoundException(segmentName == null ? "" : segmentName);
+		return resolveSegment(asset, null, audioIndex, segmentName);
+	}
+
+	public Resource resolveSegment(
+			MediaAsset asset,
+			MediaProbeInfo probeInfo,
+			int audioIndex,
+			String segmentName
+	) {
+		if (segmentName == null) {
+			throw new HlsSegmentNotFoundException("");
+		}
+		Matcher matcher = SAFE_SEGMENT_PATTERN.matcher(segmentName);
+		if (!matcher.matches()) {
+			throw new HlsSegmentNotFoundException(segmentName);
 		}
 		if (audioIndex < 0) {
 			throw new AudioTrackNotFoundException(audioIndex);
 		}
 
+		int segmentIndex = Integer.parseInt(matcher.group(1));
 		SessionKey key = sessionKey(asset, audioIndex);
 		ManagedSession session = sessions.get(key);
 		if (session != null) {
@@ -95,25 +121,25 @@ public class HlsSessionService {
 		}
 
 		Path sessionDir = resolveSessionDir(key);
-		if (!Files.isDirectory(sessionDir)) {
-			throw new HlsSegmentNotFoundException(segmentName);
+		Path directFile = sessionDir.resolve(segmentName);
+		if (isReadySegmentFile(directFile)) {
+			return resolveConfinedSegment(sessionDir, segmentName);
 		}
 
-		try {
-			Path realDir = sessionDir.toRealPath();
-			Path candidate = realDir.resolve(segmentName).normalize();
-			if (!Files.isRegularFile(candidate)) {
+		if (useSyntheticVod(probeInfo)) {
+			int totalSegments = computeSegmentCount(
+					probeInfo.durationSeconds(), properties.hlsSegmentSeconds()
+			);
+			if (segmentIndex >= totalSegments) {
 				throw new HlsSegmentNotFoundException(segmentName);
 			}
-			Path realSegment = candidate.toRealPath();
-			if (!realSegment.startsWith(realDir)) {
-				throw new HlsSegmentNotFoundException(segmentName);
-			}
-			return new FileSystemResource(realSegment);
+			ensureVodSegmentAvailable(
+					key, asset, probeInfo, audioIndex, sessionDir, segmentIndex, segmentName
+			);
+			return resolveConfinedSegment(sessionDir, segmentName);
 		}
-		catch (IOException ex) {
-			throw new HlsSegmentNotFoundException(segmentName);
-		}
+
+		return resolveConfinedSegment(sessionDir, segmentName);
 	}
 
 	@Scheduled(fixedDelayString = "${streamtv.ffmpeg.hls-cleanup-interval:PT5M}")
@@ -164,6 +190,178 @@ public class HlsSessionService {
 				.collect(Collectors.toUnmodifiableSet());
 	}
 
+	private Resource resolveSyntheticVodPlaylist(
+			SessionKey key,
+			MediaAsset asset,
+			MediaProbeInfo probeInfo,
+			int audioIndex,
+			Path sessionDir
+	) {
+		Path firstSegment = sessionDir.resolve(segmentFileName(0));
+		boolean needWarmup = false;
+
+		Object lock = locks.computeIfAbsent(key, ignored -> new Object());
+		synchronized (lock) {
+			stopOtherAudioSessionsForMedia(asset.item().id(), audioIndex);
+			ManagedSession existing = sessions.get(key);
+			if (existing != null) {
+				existing.touch();
+			}
+			if (!isReadySegmentFile(firstSegment) && (existing == null || !existing.isRunning())) {
+				startFfmpegSession(
+						key,
+						asset,
+						probeInfo,
+						audioIndex,
+						sessionDir,
+						0,
+						VOD_INTERNAL_PLAYLIST,
+						false
+				);
+				needWarmup = true;
+			}
+		}
+
+		if (needWarmup) {
+			waitForSegmentFile(key, firstSegment, segmentFileName(0));
+		}
+
+		String manifest = buildSyntheticVodPlaylist(
+				probeInfo.durationSeconds(), properties.hlsSegmentSeconds()
+		);
+		return new ByteArrayResource(manifest.getBytes(StandardCharsets.UTF_8));
+	}
+
+	private void ensureVodSegmentAvailable(
+			SessionKey key,
+			MediaAsset asset,
+			MediaProbeInfo probeInfo,
+			int audioIndex,
+			Path sessionDir,
+			int segmentIndex,
+			String segmentName
+	) {
+		Path targetSegment = sessionDir.resolve(segmentName);
+		Object lock = locks.computeIfAbsent(key, ignored -> new Object());
+		synchronized (lock) {
+			if (isReadySegmentFile(targetSegment)) {
+				return;
+			}
+
+			ManagedSession existing = sessions.get(key);
+			boolean coveredByRunning = false;
+			if (existing != null && existing.isRunning()) {
+				existing.touch();
+				int startSeg = existing.startSegment();
+				int frontier = findFrontierSegment(sessionDir, startSeg);
+				coveredByRunning = segmentIndex >= startSeg
+						&& segmentIndex <= frontier + SEEK_LOOKAHEAD_SEGMENTS;
+			}
+
+			if (!coveredByRunning) {
+				if (existing != null) {
+					existing.stop();
+				}
+				stopOtherAudioSessionsForMedia(asset.item().id(), audioIndex);
+				log.info(
+						"Starting on-demand HLS VOD for media {} audio {} seg {}",
+						asset.item().id(),
+						audioIndex,
+						segmentIndex
+				);
+				startFfmpegSession(
+						key,
+						asset,
+						probeInfo,
+						audioIndex,
+						sessionDir,
+						segmentIndex,
+						VOD_INTERNAL_PLAYLIST,
+						false
+				);
+			}
+		}
+
+		waitForSegmentFile(key, targetSegment, segmentName);
+	}
+
+	private int findFrontierSegment(Path sessionDir, int startSegment) {
+		int cursor = startSegment;
+		while (isReadySegmentFile(sessionDir.resolve(segmentFileName(cursor)))) {
+			cursor++;
+		}
+		return Math.max(startSegment, cursor - 1);
+	}
+
+	private Resource resolveConfinedSegment(Path sessionDir, String segmentName) {
+		if (!Files.isDirectory(sessionDir)) {
+			throw new HlsSegmentNotFoundException(segmentName);
+		}
+		try {
+			Path realDir = sessionDir.toRealPath();
+			Path candidate = realDir.resolve(segmentName).normalize();
+			if (!Files.isRegularFile(candidate)) {
+				throw new HlsSegmentNotFoundException(segmentName);
+			}
+			Path realSegment = candidate.toRealPath();
+			if (!realSegment.startsWith(realDir)) {
+				throw new HlsSegmentNotFoundException(segmentName);
+			}
+			return new FileSystemResource(realSegment);
+		}
+		catch (IOException ex) {
+			throw new HlsSegmentNotFoundException(segmentName);
+		}
+	}
+
+	boolean useSyntheticVod(MediaProbeInfo probeInfo) {
+		return probeInfo != null
+				&& probeInfo.durationSeconds() != null
+				&& probeInfo.durationSeconds() > 0.0
+				&& !commandBuilder.canRemuxVideoDirectly(probeInfo);
+	}
+
+	static String buildSyntheticVodPlaylist(double durationSeconds, int segmentSeconds) {
+		int count = computeSegmentCount(durationSeconds, segmentSeconds);
+		int targetDuration = segmentSeconds + 1;
+		StringBuilder sb = new StringBuilder(count * 32 + 160);
+		sb.append("#EXTM3U\n");
+		sb.append("#EXT-X-VERSION:3\n");
+		sb.append("#EXT-X-TARGETDURATION:").append(targetDuration).append('\n');
+		sb.append("#EXT-X-MEDIA-SEQUENCE:0\n");
+		sb.append("#EXT-X-PLAYLIST-TYPE:VOD\n");
+		sb.append("#EXT-X-INDEPENDENT-SEGMENTS\n");
+
+		for (int i = 0; i < count; i++) {
+			double segDur;
+			if (i < count - 1) {
+				segDur = segmentSeconds;
+			}
+			else {
+				double remainder = durationSeconds - ((long) i * segmentSeconds);
+				segDur = Math.max(0.1, remainder);
+			}
+			sb.append("#EXTINF:")
+					.append(String.format(Locale.ROOT, "%.6f", segDur))
+					.append(",\n")
+					.append(segmentFileName(i))
+					.append('\n');
+		}
+		sb.append("#EXT-X-ENDLIST\n");
+		return sb.toString();
+	}
+
+	static int computeSegmentCount(double durationSeconds, int segmentSeconds) {
+		if (durationSeconds <= 0.0 || segmentSeconds <= 0) {
+			return 1;
+		}
+		return Math.max(1, (int) Math.ceil(durationSeconds / segmentSeconds));
+	}
+
+	private static String segmentFileName(int index) {
+		return String.format(Locale.ROOT, "seg_%05d.ts", index);
+	}
+
 	private void validateAudioIndex(MediaProbeInfo probeInfo, int audioIndex) {
 		if (audioIndex < 0) {
 			throw new AudioTrackNotFoundException(audioIndex);
@@ -185,16 +383,29 @@ public class HlsSessionService {
 			MediaAsset asset,
 			MediaProbeInfo probeInfo,
 			int audioIndex,
-			Path sessionDir
+			Path sessionDir,
+			int startSegment,
+			String playlistFileName,
+			boolean cleanExistingFiles
 	) {
 		try {
 			Files.createDirectories(sessionDir);
-			cleanDirectoryFiles(sessionDir);
+			if (cleanExistingFiles) {
+				cleanDirectoryFiles(sessionDir);
+			}
 			List<String> command = commandBuilder.buildCommand(
-					asset.filePath(), probeInfo, audioIndex, sessionDir
+					asset.filePath(),
+					probeInfo,
+					audioIndex,
+					sessionDir,
+					startSegment,
+					playlistFileName
 			);
 			HlsProcessLauncher.HlsProcessHandle handle = processLauncher.start(command);
-			sessions.put(key, ManagedSession.running(sessionDir, asset.item().title(), handle));
+			sessions.put(
+					key,
+					ManagedSession.running(sessionDir, asset.item().title(), startSegment, handle)
+			);
 		}
 		catch (IOException ex) {
 			log.warn(
@@ -221,13 +432,7 @@ public class HlsSessionService {
 				}
 				throw new HlsUnavailableException("FFmpeg exited before generating HLS playlist");
 			}
-			try {
-				Thread.sleep(POLL_INTERVAL_MS);
-			}
-			catch (InterruptedException ex) {
-				Thread.currentThread().interrupt();
-				throw new HlsUnavailableException("Interrupted while waiting for HLS playlist");
-			}
+			sleepPoll();
 		}
 
 		ManagedSession session = sessions.get(key);
@@ -235,6 +440,37 @@ public class HlsSessionService {
 			session.stop();
 		}
 		throw new HlsUnavailableException("Timed out waiting for HLS playlist generation");
+	}
+
+	private void waitForSegmentFile(SessionKey key, Path segmentPath, String segmentName) {
+		long deadline = System.nanoTime()
+				+ Duration.ofSeconds(properties.hlsStartupTimeoutSeconds()).toNanos();
+
+		while (System.nanoTime() < deadline) {
+			if (isReadySegmentFile(segmentPath)) {
+				return;
+			}
+			ManagedSession session = sessions.get(key);
+			if (session != null && !session.isRunning()) {
+				if (isReadySegmentFile(segmentPath)) {
+					return;
+				}
+				throw new HlsSegmentNotFoundException(segmentName);
+			}
+			sleepPoll();
+		}
+
+		throw new HlsUnavailableException("Timed out waiting for HLS segment " + segmentName);
+	}
+
+	private void sleepPoll() {
+		try {
+			Thread.sleep(POLL_INTERVAL_MS);
+		}
+		catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+			throw new HlsUnavailableException("Interrupted while waiting for HLS output");
+		}
 	}
 
 	private void stopOtherAudioSessionsForMedia(String mediaId, int activeAudioIndex) {
@@ -249,6 +485,15 @@ public class HlsSessionService {
 				session.stop();
 			}
 		});
+	}
+
+	private boolean isReadySegmentFile(Path segmentPath) {
+		try {
+			return Files.isRegularFile(segmentPath) && Files.size(segmentPath) > 0L;
+		}
+		catch (IOException ex) {
+			return false;
+		}
 	}
 
 	private boolean isPlaylistReady(Path playlistPath) {
@@ -319,12 +564,19 @@ public class HlsSessionService {
 
 		private final Path sessionDir;
 		private final String mediaTitle;
+		private final int startSegment;
 		private final HlsProcessLauncher.HlsProcessHandle handle;
 		private final AtomicReference<Instant> lastAccessed;
 
-		private ManagedSession(Path sessionDir, String mediaTitle, HlsProcessLauncher.HlsProcessHandle handle) {
+		private ManagedSession(
+				Path sessionDir,
+				String mediaTitle,
+				int startSegment,
+				HlsProcessLauncher.HlsProcessHandle handle
+		) {
 			this.sessionDir = sessionDir;
 			this.mediaTitle = mediaTitle;
+			this.startSegment = startSegment;
 			this.handle = handle;
 			this.lastAccessed = new AtomicReference<>(Instant.now());
 		}
@@ -332,17 +584,22 @@ public class HlsSessionService {
 		private static ManagedSession running(
 				Path sessionDir,
 				String mediaTitle,
+				int startSegment,
 				HlsProcessLauncher.HlsProcessHandle handle
 		) {
-			return new ManagedSession(sessionDir, mediaTitle, handle);
+			return new ManagedSession(sessionDir, mediaTitle, startSegment, handle);
 		}
 
 		private static ManagedSession completed(Path sessionDir, String mediaTitle) {
-			return new ManagedSession(sessionDir, mediaTitle, null);
+			return new ManagedSession(sessionDir, mediaTitle, 0, null);
 		}
 
 		private String mediaTitle() {
 			return mediaTitle;
+		}
+
+		private int startSegment() {
+			return startSegment;
 		}
 
 		private boolean isRunning() {
@@ -367,7 +624,6 @@ public class HlsSessionService {
 			}
 		}
 
-		@SuppressWarnings("unused")
 		private Path sessionDir() {
 			return sessionDir;
 		}

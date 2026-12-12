@@ -59,7 +59,8 @@ public class HlsController {
 			@PathVariable String segmentName
 	) {
 		MediaAsset asset = catalogService.resolveAsset(id);
-		Resource segment = hlsSessionService.resolveSegment(asset, audioIndex, segmentName);
+		MediaProbeInfo probeInfo = probeService.probe(asset);
+		Resource segment = hlsSessionService.resolveSegment(asset, probeInfo, audioIndex, segmentName);
 		return ResponseEntity.ok()
 				.cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS))
 				.header(HttpHeaders.CONTENT_DISPOSITION, "inline")
