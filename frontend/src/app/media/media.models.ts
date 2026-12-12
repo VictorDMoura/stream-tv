@@ -2,6 +2,7 @@ export interface MediaItem {
   id: string;
   title: string;
   fileName: string;
+  folder: string;
   contentType: string;
   sizeBytes: number;
   extension: string;

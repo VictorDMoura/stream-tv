@@ -1,59 +1,337 @@
-<div class="shell">
-  @if (selectedItem(); as active) {
-    <app-cinema-player [media]="active" (closed)="closePlayer()" />
-  } @else {
-    <header class="topbar">
+@if (selectedItem(); as active) {
+  <app-cinema-player [media]="active" (closed)="closePlayer()" />
+} @else {
+  <div class="obsidian-shell">
+    <aside class="sidebar" aria-label="Navegação principal">
       <div class="brand">
-        <h1>Stream TV</h1>
-        <p>Biblioteca local para LG webOS</p>
+        <span class="brand-mark" aria-hidden="true">▶</span>
+        <div class="brand-copy">
+          <h1>Stream TV</h1>
+          <p>Cinema Obsidian</p>
+        </div>
       </div>
 
-      <button
-        type="button"
-        class="tv-button"
-        data-tv-focusable="true"
-        [disabled]="loading()"
-        (click)="loadCatalog()"
-      >
-        {{ loading() ? 'Atualizando...' : 'Recarregar' }}
-      </button>
-    </header>
+      <nav class="nav-list">
+        <button
+          type="button"
+          class="nav-item"
+          [class.is-active]="activeSection() === 'home'"
+          [attr.aria-current]="activeSection() === 'home' ? 'page' : null"
+          data-tv-focusable="true"
+          (click)="selectSection('home')"
+        >
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5Z" />
+          </svg>
+          <span>Início</span>
+        </button>
 
-    <main class="content">
-      @if (errorMessage(); as error) {
-        <div class="state-card state-error" role="alert">
-          <p>{{ error }}</p>
-          <p class="hint">Verifique se o backend Spring Boot está rodando na porta 8080.</p>
-        </div>
-      } @else if (loading()) {
-        <div class="state-card">
-          <p>Carregando biblioteca...</p>
-        </div>
-      } @else if (items().length === 0) {
-        <div class="state-card">
-          <p>Nenhum vídeo encontrado na biblioteca.</p>
-          <p class="hint">
-            Coloque arquivos <code>.mp4</code> ou <code>.webm</code> na pasta <code>media/</code>
-            e clique em Recarregar.
-          </p>
-        </div>
-      } @else {
-        <div class="media-grid" role="list">
-          @for (item of items(); track item.id) {
-            <button
-              type="button"
-              class="media-card"
-              role="listitem"
-              data-tv-focusable="true"
-              (click)="playItem(item)"
-            >
-              <span class="badge">{{ item.extension.toUpperCase() }}</span>
-              <strong class="media-title">{{ item.title }}</strong>
-              <span class="media-size">{{ item.sizeBytes | fileSize }}</span>
-            </button>
+        <button
+          type="button"
+          class="nav-item"
+          [class.is-active]="activeSection() === 'folders'"
+          [attr.aria-current]="activeSection() === 'folders' ? 'page' : null"
+          data-tv-focusable="true"
+          (click)="selectSection('folders')"
+        >
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.8l2 2h8.2A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-12Z"
+            />
+          </svg>
+          <span>Pastas & Séries</span>
+          @if (folderCollections().length > 0) {
+            <span class="nav-count">{{ folderCollections().length }}</span>
           }
-        </div>
+        </button>
+
+        <button
+          type="button"
+          class="nav-item"
+          [class.is-active]="activeSection() === 'all'"
+          [attr.aria-current]="activeSection() === 'all' ? 'page' : null"
+          data-tv-focusable="true"
+          (click)="selectSection('all')"
+        >
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 5h7v6H4V5Zm9 0h7v6h-7V5ZM4 13h7v6H4v-6Zm9 0h7v6h-7v-6Z" />
+          </svg>
+          <span>Todos</span>
+          @if (items().length > 0) {
+            <span class="nav-count">{{ items().length }}</span>
+          }
+        </button>
+
+        <button
+          type="button"
+          class="nav-item"
+          [class.is-active]="activeSection() === 'search'"
+          [attr.aria-current]="activeSection() === 'search' ? 'page' : null"
+          data-tv-focusable="true"
+          (click)="selectSection('search')"
+        >
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M10.5 4a6.5 6.5 0 1 0 4.03 11.6l4.43 4.44 1.42-1.42-4.44-4.43A6.5 6.5 0 0 0 10.5 4Zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z"
+            />
+          </svg>
+          <span>Buscar</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button
+          type="button"
+          class="nav-item"
+          data-tv-focusable="true"
+          [disabled]="loading()"
+          (click)="loadCatalog(true)"
+        >
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.1a6 6 0 1 1-1.42-6.23L13 11h7V4l-2.35 2.35Z"
+            />
+          </svg>
+          <span>{{ loading() ? 'Atualizando...' : 'Recarregar' }}</span>
+        </button>
+        <p class="library-foot-meta">
+          {{ items().length }} vídeo(s) · {{ folderCollections().length }} pasta(s)
+        </p>
+      </div>
+    </aside>
+
+    <main class="main-stage">
+      @if (errorMessage(); as error) {
+        <section class="state-card state-error" role="alert">
+          <h2>Sem conexão com o servidor</h2>
+          <p>{{ error }}</p>
+          <p class="hint">Verifique se o backend Spring Boot está ativo na porta 8080.</p>
+          <button type="button" class="hero-cta" data-tv-focusable="true" (click)="loadCatalog()">
+            Tentar novamente
+          </button>
+        </section>
+      } @else if (loading() && items().length === 0) {
+        <section class="state-card">
+          <h2>Carregando biblioteca...</h2>
+          <p class="hint">Indexando filmes, séries e pastas locais.</p>
+        </section>
+      } @else if (items().length === 0) {
+        <section class="state-card">
+          <h2>Nenhum vídeo encontrado</h2>
+          <p class="hint">
+            Adicione arquivos <code>.mp4</code>, <code>.mkv</code> ou <code>.webm</code> na pasta de
+            mídia configurada e clique em Recarregar.
+          </p>
+        </section>
+      } @else {
+        @switch (activeSection()) {
+          @case ('home') {
+            @if (spotlightCard(); as hero) {
+              <section class="hero-banner" [class]="hero.toneClass" aria-label="Destaque">
+                <div class="hero-content">
+                  <span class="hero-eyebrow">{{ hero.folderLabel }}</span>
+                  <h2 class="hero-title">{{ hero.displayTitle }}</h2>
+                  <div class="hero-meta">
+                    @if (hero.year) {
+                      <span class="meta-pill">{{ hero.year }}</span>
+                    }
+                    @for (badge of hero.badges; track badge) {
+                      <span class="meta-pill">{{ badge }}</span>
+                    }
+                    <span class="meta-text">{{ hero.item.sizeBytes | fileSize }}</span>
+                    <span class="meta-text">{{ hero.item.extension.toUpperCase() }}</span>
+                  </div>
+                  <div class="hero-actions">
+                    <button
+                      type="button"
+                      class="hero-cta"
+                      data-tv-focusable="true"
+                      (click)="playItem(hero.item)"
+                    >
+                      <span aria-hidden="true">▶</span>
+                      Assistir agora
+                    </button>
+                    @if (hero.item.folder) {
+                      <button
+                        type="button"
+                        class="hero-secondary"
+                        data-tv-focusable="true"
+                        (click)="openFolder(hero.item.folder)"
+                      >
+                        Abrir pasta
+                      </button>
+                    }
+                  </div>
+                </div>
+              </section>
+            }
+
+            @if (seriesCollections().length > 0) {
+              <section class="catalog-section">
+                <div class="section-header">
+                  <h3>Séries & Coleções</h3>
+                  <span class="section-count">{{ seriesCollections().length }} pasta(s)</span>
+                </div>
+                <div class="folder-grid" role="list">
+                  @for (folder of seriesCollections(); track folder.key) {
+                    <button
+                      type="button"
+                      class="folder-card"
+                      [class]="folder.toneClass"
+                      role="listitem"
+                      data-tv-focusable="true"
+                      (click)="openFolder(folder.key)"
+                    >
+                      <span class="folder-badge">{{ folder.itemCount }} vídeos</span>
+                      <strong class="folder-name">{{ folder.name }}</strong>
+                      <span class="folder-size">{{ folder.totalSizeBytes | fileSize }}</span>
+                    </button>
+                  }
+                </div>
+              </section>
+            }
+
+            <section class="catalog-section">
+              <div class="section-header">
+                <h3>{{ seriesCollections().length > 0 ? 'Filmes & Destaques' : 'Biblioteca' }}</h3>
+                <span class="section-count">{{ homeStandaloneCards().length }} título(s)</span>
+              </div>
+              <div class="media-grid" role="list">
+                @for (card of homeStandaloneCards(); track card.item.id) {
+                  <app-media-card
+                    [card]="card"
+                    [subLabel]="card.year ?? card.folderLabel"
+                    (focused)="previewCard(card)"
+                    (selected)="playItem(card.item)"
+                  />
+                }
+              </div>
+            </section>
+          }
+
+          @case ('folders') {
+            @if (activeFolder(); as opened) {
+              <section class="catalog-section">
+                <div class="folder-topbar">
+                  <button
+                    type="button"
+                    class="back-pill"
+                    data-tv-focusable="true"
+                    (click)="closeFolder()"
+                  >
+                    ← Voltar às pastas
+                  </button>
+                  <div class="folder-heading">
+                    <h2>{{ opened.name }}</h2>
+                    <span>
+                      {{ opened.itemCount }} vídeo(s) · {{ opened.totalSizeBytes | fileSize }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="media-grid" role="list">
+                  @for (card of opened.items; track card.item.id) {
+                    <app-media-card
+                      [card]="card"
+                      [subLabel]="card.item.extension.toUpperCase()"
+                      (selected)="playItem(card.item)"
+                    />
+                  }
+                </div>
+              </section>
+            } @else {
+              <section class="catalog-section">
+                <div class="section-header">
+                  <h2>Pastas & Séries</h2>
+                  <span class="section-count">{{ folderCollections().length }} coleção(ões)</span>
+                </div>
+                <div class="folder-grid" role="list">
+                  @for (folder of folderCollections(); track folder.key) {
+                    <button
+                      type="button"
+                      class="folder-card"
+                      [class]="folder.toneClass"
+                      role="listitem"
+                      data-tv-focusable="true"
+                      (click)="openFolder(folder.key)"
+                    >
+                      <span class="folder-badge">{{ folder.itemCount }} vídeo(s)</span>
+                      <strong class="folder-name">{{ folder.name }}</strong>
+                      <span class="folder-size">{{ folder.totalSizeBytes | fileSize }}</span>
+                    </button>
+                  }
+                </div>
+              </section>
+            }
+          }
+
+          @case ('all') {
+            <section class="catalog-section">
+              <div class="section-header">
+                <h2>Todos os Vídeos</h2>
+                <span class="section-count">{{ cards().length }} vídeo(s)</span>
+              </div>
+              <div class="media-grid" role="list">
+                @for (card of cards(); track card.item.id) {
+                  <app-media-card [card]="card" (selected)="playItem(card.item)" />
+                }
+              </div>
+            </section>
+          }
+
+          @case ('search') {
+            <section class="catalog-section">
+              <div class="search-panel" role="search">
+                <label class="sr-only" for="catalog-search">Buscar filmes, séries ou pastas</label>
+                <input
+                  #searchInput
+                  id="catalog-search"
+                  type="search"
+                  class="search-input"
+                  data-tv-focusable="true"
+                  placeholder="Buscar por título, série, pasta, 1080p, DUAL..."
+                  [value]="searchQuery()"
+                  (input)="onSearchInput($event)"
+                />
+                @if (searchQuery()) {
+                  <button
+                    type="button"
+                    class="back-pill"
+                    data-tv-focusable="true"
+                    (click)="clearSearch()"
+                  >
+                    Limpar
+                  </button>
+                }
+              </div>
+
+              <div class="section-header">
+                <h2>
+                  {{
+                    searchQuery().trim()
+                      ? 'Resultados para "' + searchQuery().trim() + '"'
+                      : 'Explorar biblioteca'
+                  }}
+                </h2>
+                <span class="section-count">{{ searchResults().length }} encontrado(s)</span>
+              </div>
+
+              @if (searchResults().length === 0) {
+                <div class="state-card">
+                  <h3>Nenhum resultado encontrado</h3>
+                  <p class="hint">Tente outro termo ou limpe a busca.</p>
+                </div>
+              } @else {
+                <div class="media-grid" role="list">
+                  @for (card of searchResults(); track card.item.id) {
+                    <app-media-card [card]="card" (selected)="playItem(card.item)" />
+                  }
+                </div>
+              }
+            </section>
+          }
+        }
       }
     </main>
-  }
-</div>
+  </div>
+}

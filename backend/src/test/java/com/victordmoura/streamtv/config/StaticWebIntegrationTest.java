@@ -17,8 +17,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -67,15 +69,17 @@ class StaticWebIntegrationTest {
 	void servesStaticAssetsAndSpaIndexWithoutHijackingApiRoutes() throws Exception {
 		mockMvc.perform(get("/index.html"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(org.hamcrest.Matchers.containsString("Stream TV Static")));
+				.andExpect(header().string("Cache-Control", containsString("no-cache")))
+				.andExpect(content().string(containsString("Stream TV Static")));
 
 		mockMvc.perform(get("/main.js"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(org.hamcrest.Matchers.containsString("stream-tv")));
+				.andExpect(header().string("Cache-Control", containsString("immutable")))
+				.andExpect(content().string(containsString("stream-tv")));
 
 		mockMvc.perform(get("/catalog"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(org.hamcrest.Matchers.containsString("Stream TV Static")));
+				.andExpect(content().string(containsString("Stream TV Static")));
 
 		mockMvc.perform(get("/api/media"))
 				.andExpect(status().isOk())

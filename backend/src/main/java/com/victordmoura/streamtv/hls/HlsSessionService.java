@@ -8,6 +8,8 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
@@ -152,6 +154,14 @@ public class HlsSessionService {
 								Comparator.reverseOrder()
 						))
 				.toList();
+	}
+
+	public Set<Path> activeSessionDirectories() {
+		Instant activeCutoff = Instant.now().minus(Duration.ofMinutes(properties.hlsSessionIdleMinutes()));
+		return sessions.values().stream()
+				.filter(session -> session.isRunning() || session.lastAccessed().isAfter(activeCutoff))
+				.map(session -> session.sessionDir().toAbsolutePath().normalize())
+				.collect(Collectors.toUnmodifiableSet());
 	}
 
 	private void validateAudioIndex(MediaProbeInfo probeInfo, int audioIndex) {

@@ -34,6 +34,11 @@ streamtv:
     hls-segment-seconds: 4
     hls-startup-timeout-seconds: 20
     hls-session-idle-minutes: 30
+  cache:
+    enabled: ${STREAMTV_CACHE_RETENTION_ENABLED:true}
+    max-size-mb: ${STREAMTV_CACHE_MAX_SIZE_MB:10240}
+    hls-ttl-hours: ${STREAMTV_CACHE_HLS_TTL_HOURS:72}
+    subtitle-ttl-hours: ${STREAMTV_CACHE_SUBTITLE_TTL_HOURS:336}
   web:
     static-dir: ${STREAMTV_WEB_DIR:}
   monitoring:

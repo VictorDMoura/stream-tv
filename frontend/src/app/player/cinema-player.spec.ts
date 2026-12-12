@@ -12,6 +12,7 @@ describe('CinemaPlayer', () => {
     id: 'vid-1',
     title: 'Resident Evil',
     fileName: 'Resident_Evil.mkv',
+    folder: '',
     contentType: 'video/x-matroska',
     sizeBytes: 2_015_083_100,
     extension: 'mkv',

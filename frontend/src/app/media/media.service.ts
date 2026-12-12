@@ -21,8 +21,9 @@ export class MediaService {
     return stored ? stored.replace(/\/+$/, '') : '';
   }
 
-  listMedia(): Observable<MediaItem[]> {
-    return this.http.get<MediaItem[]>(`${this.getApiBaseUrl()}/api/media`);
+  listMedia(refresh = false): Observable<MediaItem[]> {
+    const suffix = refresh ? '?refresh=true' : '';
+    return this.http.get<MediaItem[]>(`${this.getApiBaseUrl()}/api/media${suffix}`);
   }
 
   getMediaDetails(id: string): Observable<MediaDetails> {

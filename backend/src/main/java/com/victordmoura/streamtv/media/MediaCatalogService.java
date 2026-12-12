@@ -17,6 +17,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 import com.victordmoura.streamtv.config.MediaProperties;
@@ -28,10 +30,12 @@ import org.springframework.stereotype.Service;
 public class MediaCatalogService {
 
 	private static final Logger log = LoggerFactory.getLogger(MediaCatalogService.class);
+	private static final long CATALOG_CACHE_TTL_NANOS = TimeUnit.SECONDS.toNanos(5);
 
 	private final MediaProperties properties;
 	private final PathSecurityValidator pathSecurityValidator;
 	private final Map<String, String> knownTitles = new ConcurrentHashMap<>();
+	private final AtomicReference<CachedCatalog> cachedCatalog = new AtomicReference<>();
 
 	public MediaCatalogService(MediaProperties properties, PathSecurityValidator pathSecurityValidator) {
 		this.properties = properties;
@@ -39,7 +43,11 @@ public class MediaCatalogService {
 	}
 
 	public List<MediaItem> listMedia() {
-		return scanLibrary().values().stream()
+		return listMedia(false);
+	}
+
+	public List<MediaItem> listMedia(boolean forceRefresh) {
+		return getCatalog(forceRefresh).values().stream()
 				.map(MediaAsset::item)
 				.sorted(Comparator.comparing(MediaItem::title, String.CASE_INSENSITIVE_ORDER))
 				.toList();
@@ -57,7 +65,7 @@ public class MediaCatalogService {
 		if (cached != null) {
 			return Optional.of(cached);
 		}
-		MediaAsset asset = scanLibrary().get(id);
+		MediaAsset asset = getCatalog(false).get(id);
 		return asset != null ? Optional.of(asset.item().title()) : Optional.empty();
 	}
 
@@ -65,7 +73,10 @@ public class MediaCatalogService {
 		if (id == null || id.isBlank()) {
 			throw new MediaNotFoundException("");
 		}
-		MediaAsset asset = scanLibrary().get(id);
+		MediaAsset asset = getCatalog(false).get(id);
+		if (asset == null) {
+			asset = getCatalog(true).get(id);
+		}
 		if (asset == null) {
 			throw new MediaNotFoundException(id);
 		}
@@ -74,6 +85,17 @@ public class MediaCatalogService {
 			throw new MediaNotFoundException(id);
 		}
 		return asset;
+	}
+
+	private Map<String, MediaAsset> getCatalog(boolean forceRefresh) {
+		long now = System.nanoTime();
+		CachedCatalog current = cachedCatalog.get();
+		if (!forceRefresh && current != null && (now - current.capturedAtNanos()) < CATALOG_CACHE_TTL_NANOS) {
+			return current.entries();
+		}
+		Map<String, MediaAsset> fresh = Map.copyOf(scanLibrary());
+		cachedCatalog.set(new CachedCatalog(fresh, now));
+		return fresh;
 	}
 
 	private List<Path> resolveConfiguredRoots() {
@@ -126,12 +148,13 @@ public class MediaCatalogService {
 			long sizeBytes = Files.size(realFile);
 			Instant lastModified = Files.getLastModifiedTime(realFile).toInstant();
 			String relativePath = realRoot.relativize(realFile).toString().replace('\\', '/');
+			String folder = extractRelativeFolder(relativePath);
 			String id = generateOpaqueId(rootIndex, relativePath);
 			String title = formatTitle(fileName);
 			String contentType = resolveContentType(realFile, extension);
 
 			MediaItem item = new MediaItem(
-					id, title, fileName, contentType, sizeBytes, extension, lastModified
+					id, title, fileName, folder, contentType, sizeBytes, extension, lastModified
 			);
 			knownTitles.put(id, title);
 			catalog.put(id, new MediaAsset(item, realFile));
@@ -150,6 +173,14 @@ public class MediaCatalogService {
 		catch (NoSuchAlgorithmException ex) {
 			throw new IllegalStateException("SHA-256 algorithm not available", ex);
 		}
+	}
+
+	private String extractRelativeFolder(String relativePath) {
+		int slash = relativePath.lastIndexOf('/');
+		if (slash <= 0) {
+			return "";
+		}
+		return relativePath.substring(0, slash);
 	}
 
 	private String extractExtension(String fileName) {
@@ -184,5 +215,8 @@ public class MediaCatalogService {
 		catch (IOException ex) {
 			return "application/octet-stream";
 		}
+	}
+
+	private record CachedCatalog(Map<String, MediaAsset> entries, long capturedAtNanos) {
 	}
 }
