@@ -118,6 +118,8 @@ export class CinemaPlayer {
   private isApplyingTrackMode = false;
   private listenedTextTracks: TextTrackList | null = null;
   private lastProgressSavedMs = 0;
+  private lastSavedProgressKey: string | null = null;
+  private hasCleanedUp = false;
 
   private seekHoldDirection: 1 | -1 | null = null;
   private seekHoldStartMs = 0;
@@ -229,15 +231,14 @@ export class CinemaPlayer {
 
   constructor() {
     this.destroyRef.onDestroy(() => {
-      this.clearHideTimer();
-      this.clearSeekTimers();
-      this.destroyHls();
-      this.detachTextTracksListener();
+      this.cleanupPlayback();
     });
 
     effect((onCleanup) => {
       const mediaId = this.media().id;
       untracked(() => {
+        this.hasCleanedUp = false;
+        this.lastSavedProgressKey = null;
         this.settingsOpen.set(false);
         this.lastProgressSavedMs = 0;
         this.revealControls();
@@ -421,6 +422,7 @@ export class CinemaPlayer {
     if (video) {
       video.currentTime = 0;
     }
+    this.lastSavedProgressKey = null;
     this.userStateService.clearProgress(this.media().id);
     this.settingsOpen.set(false);
     this.statusMessage.set('Recomeçando do início...');
@@ -464,6 +466,15 @@ export class CinemaPlayer {
   }
 
   protected closePlayer(): void {
+    this.cleanupPlayback();
+    this.closed.emit();
+  }
+
+  private cleanupPlayback(): void {
+    if (this.hasCleanedUp) {
+      return;
+    }
+    this.hasCleanedUp = true;
     this.persistCurrentProgress(true);
     this.clearHideTimer();
     this.clearSeekTimers();
@@ -474,7 +485,6 @@ export class CinemaPlayer {
     if (video && typeof video.pause === 'function') {
       video.pause();
     }
-    this.closed.emit();
   }
 
   protected revealControls(): void {
@@ -778,12 +788,23 @@ export class CinemaPlayer {
     if (!force && now - this.lastProgressSavedMs < PROGRESS_SAVE_INTERVAL_MS) {
       return;
     }
+    const positionSeconds = Math.floor(video.currentTime);
+    const durationSeconds = Math.floor(this.resolveDurationSeconds(video));
+    const audioIndex = this.selectedAudioIndex();
+    const subtitleId = this.selectedSubtitleId();
+    const mediaId = this.media().id;
+    const key = `${mediaId}:${positionSeconds}:${audioIndex ?? ''}:${subtitleId ?? ''}`;
+    if (key === this.lastSavedProgressKey) {
+      return;
+    }
+
     this.lastProgressSavedMs = now;
-    this.userStateService.saveProgress(this.media().id, {
-      positionSeconds: Math.floor(video.currentTime),
-      durationSeconds: Math.floor(this.resolveDurationSeconds(video)),
-      audioIndex: this.selectedAudioIndex(),
-      subtitleId: this.selectedSubtitleId(),
+    this.lastSavedProgressKey = key;
+    this.userStateService.saveProgress(mediaId, {
+      positionSeconds,
+      durationSeconds,
+      audioIndex,
+      subtitleId,
     });
   }
 

@@ -222,4 +222,80 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('video')).toBeNull();
     expect(fixture.nativeElement.querySelector('.media-card')).toBeTruthy();
   });
+
+  it('pushes history state on playback and returns to catalog home on browser Back (popstate)', async () => {
+    const pushSpy = vi.spyOn(window.history, 'pushState');
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    flushInitialBootstrap();
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const card = fixture.nativeElement.querySelector('.media-card') as HTMLButtonElement;
+    card.click();
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/abc123').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(pushSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ streamTv: true, view: 'player', mediaId: 'abc123' }),
+      '',
+    );
+    expect(fixture.nativeElement.querySelector('video')).toBeTruthy();
+
+    window.dispatchEvent(
+      new PopStateEvent('popstate', {
+        state: {
+          streamTv: true,
+          view: 'catalog',
+          section: 'home',
+          folderKey: null,
+          mediaId: null,
+        },
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('video')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.hero-title')?.textContent).toContain(
+      'Interstellar Demo',
+    );
+    pushSpy.mockRestore();
+  });
+
+  it('returns to home view on browser Back (popstate) from Settings section', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    flushInitialBootstrap();
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const settingsBtn = Array.from(compiled.querySelectorAll<HTMLButtonElement>('.nav-item')).find(
+      (btn) => btn.textContent?.includes('Configurações'),
+    );
+    settingsBtn?.click();
+    fixture.detectChanges();
+    expect(compiled.querySelector('app-settings-view')).toBeTruthy();
+
+    window.dispatchEvent(
+      new PopStateEvent('popstate', {
+        state: {
+          streamTv: true,
+          view: 'catalog',
+          section: 'home',
+          folderKey: null,
+          mediaId: null,
+        },
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(compiled.querySelector('app-settings-view')).toBeNull();
+    expect(compiled.querySelector('.hero-banner')).toBeTruthy();
+  });
 });

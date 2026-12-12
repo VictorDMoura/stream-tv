@@ -35,6 +35,14 @@ export interface ContinueWatchingEntry {
   updatedAt: string;
 }
 
+interface StreamTvHistoryState {
+  streamTv: true;
+  view: 'catalog' | 'player';
+  section: CatalogSection;
+  folderKey: string | null;
+  mediaId: string | null;
+}
+
 @Component({
   selector: 'app-root',
   imports: [CinemaPlayer, FileSizePipe, MediaCard, SettingsView],
@@ -43,12 +51,14 @@ export interface ContinueWatchingEntry {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(window:keydown)': 'handleCatalogKey($event)',
+    '(window:popstate)': 'handlePopState($event)',
   },
 })
 export class App implements OnInit {
   private readonly mediaService = inject(MediaService);
   private readonly userStateService = inject(UserStateService);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
+  private pendingBackSync = false;
 
   protected readonly items = signal<MediaItem[]>([]);
   protected readonly loading = signal(false);
@@ -148,6 +158,13 @@ export class App implements OnInit {
   });
 
   ngOnInit(): void {
+    this.replaceHistoryState({
+      streamTv: true,
+      view: 'catalog',
+      section: 'home',
+      folderKey: null,
+      mediaId: null,
+    });
     this.userStateService.loadAll();
     this.loadCatalog();
   }
@@ -183,9 +200,19 @@ export class App implements OnInit {
   }
 
   protected selectSection(section: CatalogSection): void {
+    const changed = this.activeSection() !== section || this.activeFolderKey() !== null;
     this.activeSection.set(section);
     if (section !== 'folders') {
       this.activeFolderKey.set(null);
+    }
+    if (changed) {
+      this.pushHistoryState({
+        streamTv: true,
+        view: 'catalog',
+        section,
+        folderKey: null,
+        mediaId: null,
+      });
     }
     if (section === 'search') {
       queueMicrotask(() => {
@@ -197,10 +224,24 @@ export class App implements OnInit {
   protected openFolder(folderKey: string): void {
     this.activeSection.set('folders');
     this.activeFolderKey.set(folderKey);
+    this.pushHistoryState({
+      streamTv: true,
+      view: 'catalog',
+      section: 'folders',
+      folderKey,
+      mediaId: null,
+    });
   }
 
   protected closeFolder(): void {
     this.activeFolderKey.set(null);
+    this.replaceHistoryState({
+      streamTv: true,
+      view: 'catalog',
+      section: 'folders',
+      folderKey: null,
+      mediaId: null,
+    });
   }
 
   protected onSearchInput(event: Event): void {
@@ -219,10 +260,108 @@ export class App implements OnInit {
 
   protected playItem(item: MediaItem): void {
     this.selectedItem.set(item);
+    this.pushHistoryState({
+      streamTv: true,
+      view: 'player',
+      section: this.activeSection(),
+      folderKey: this.activeFolderKey(),
+      mediaId: item.id,
+    });
   }
 
   protected closePlayer(): void {
     this.selectedItem.set(null);
+    if (typeof window !== 'undefined') {
+      const current = this.readHistoryState(window.history.state);
+      if (current?.view === 'player') {
+        this.pendingBackSync = true;
+        window.history.back();
+      }
+    }
+  }
+
+  protected handlePopState(event: PopStateEvent): void {
+    if (this.pendingBackSync) {
+      this.pendingBackSync = false;
+      return;
+    }
+
+    const state = this.readHistoryState(event.state);
+
+    if (this.selectedItem() !== null && state?.view !== 'player') {
+      this.selectedItem.set(null);
+      this.activeSection.set(state?.section ?? 'home');
+      this.activeFolderKey.set(state?.folderKey ?? null);
+      return;
+    }
+
+    if (state?.view === 'player' && state.mediaId) {
+      const matched = this.items().find((item) => item.id === state.mediaId) ?? null;
+      this.selectedItem.set(matched);
+      if (!matched) {
+        this.activeSection.set(state.section);
+        this.activeFolderKey.set(state.folderKey);
+      }
+      return;
+    }
+
+    if (state?.view === 'catalog') {
+      this.selectedItem.set(null);
+      this.activeSection.set(state.section);
+      this.activeFolderKey.set(state.folderKey);
+      return;
+    }
+
+    this.selectedItem.set(null);
+    this.activeSection.set('home');
+    this.activeFolderKey.set(null);
+  }
+
+  private pushHistoryState(state: StreamTvHistoryState): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    this.pendingBackSync = false;
+    try {
+      window.history.pushState(state, '');
+    } catch {
+      // Ignore History API restrictions in embedded webviews
+    }
+  }
+
+  private replaceHistoryState(state: StreamTvHistoryState): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    try {
+      window.history.replaceState(state, '');
+    } catch {
+      // Ignore History API restrictions in embedded webviews
+    }
+  }
+
+  private readHistoryState(raw: unknown): StreamTvHistoryState | null {
+    if (typeof raw !== 'object' || raw === null) {
+      return null;
+    }
+    const candidate = raw as Partial<StreamTvHistoryState>;
+    if (candidate.streamTv !== true) {
+      return null;
+    }
+    if (candidate.view !== 'catalog' && candidate.view !== 'player') {
+      return null;
+    }
+    const validSections: CatalogSection[] = ['home', 'folders', 'all', 'search', 'settings'];
+    const section = validSections.includes(candidate.section as CatalogSection)
+      ? (candidate.section as CatalogSection)
+      : 'home';
+    return {
+      streamTv: true,
+      view: candidate.view,
+      section,
+      folderKey: typeof candidate.folderKey === 'string' ? candidate.folderKey : null,
+      mediaId: typeof candidate.mediaId === 'string' ? candidate.mediaId : null,
+    };
   }
 
   protected handleCatalogKey(event: KeyboardEvent): void {
