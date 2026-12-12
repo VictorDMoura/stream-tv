@@ -13,6 +13,10 @@ public interface HlsProcessLauncher {
 
 		int exitCodeOrMinusOne();
 
+		default long pidOrMinusOne() {
+			return -1L;
+		}
+
 		void stop();
 	}
 }

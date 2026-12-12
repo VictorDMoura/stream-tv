@@ -69,3 +69,51 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+  scripts:
+    name: Scripts (Windows & Linux Syntax)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Linux scripts use LF line endings and pass bash -n
+        run: |
+          for file in scripts/linux/*.sh; do
+            if grep -q $'\r' "$file"; then
+              echo "CRLF line endings found in $file"
+              exit 1
+            fi
+            bash -n "$file"
+            echo "OK: $file"
+          done
+
+      - name: Verify embedded Python in Linux dashboard
+        run: |
+          python3 - <<'EOF'
+          import pathlib, py_compile, tempfile
+
+          raw = pathlib.Path("scripts/linux/dashboard.sh").read_text(encoding="utf-8")
+          start = raw.index("<<'PYEOF'") + len("<<'PYEOF'")
+          end = raw.rindex("PYEOF")
+          code = raw[start:end].lstrip("\r\n")
+          with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as tmp:
+              tmp.write(code)
+              tmp_path = tmp.name
+          py_compile.compile(tmp_path, doraise=True)
+          print("OK: embedded Python in scripts/linux/dashboard.sh")
+          EOF
+
+      - name: Verify Windows PowerShell scripts syntax
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem 'scripts/windows/*.ps1'
+          foreach ($f in $files) {
+            $tokens = $null
+            $errs = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errs) | Out-Null
+            if ($errs.Count -gt 0) {
+              throw "Parse error in $($f.Name): $($errs[0].Message)"
+            }
+            Write-Host "OK: $($f.Name)"
+          }

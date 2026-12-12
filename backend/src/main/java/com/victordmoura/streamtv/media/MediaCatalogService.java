@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 import com.victordmoura.streamtv.config.MediaProperties;
@@ -30,6 +31,7 @@ public class MediaCatalogService {
 
 	private final MediaProperties properties;
 	private final PathSecurityValidator pathSecurityValidator;
+	private final Map<String, String> knownTitles = new ConcurrentHashMap<>();
 
 	public MediaCatalogService(MediaProperties properties, PathSecurityValidator pathSecurityValidator) {
 		this.properties = properties;
@@ -45,6 +47,18 @@ public class MediaCatalogService {
 
 	public MediaItem getMedia(String id) {
 		return resolveAsset(id).item();
+	}
+
+	public Optional<String> findCachedTitle(String id) {
+		if (id == null || id.isBlank()) {
+			return Optional.empty();
+		}
+		String cached = knownTitles.get(id);
+		if (cached != null) {
+			return Optional.of(cached);
+		}
+		MediaAsset asset = scanLibrary().get(id);
+		return asset != null ? Optional.of(asset.item().title()) : Optional.empty();
 	}
 
 	public MediaAsset resolveAsset(String id) {
@@ -119,6 +133,7 @@ public class MediaCatalogService {
 			MediaItem item = new MediaItem(
 					id, title, fileName, contentType, sizeBytes, extension, lastModified
 			);
+			knownTitles.put(id, title);
 			catalog.put(id, new MediaAsset(item, realFile));
 		}
 		catch (IOException ex) {

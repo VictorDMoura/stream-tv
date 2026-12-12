@@ -19,7 +19,7 @@ public record MediaProperties(
 ) {
 	public MediaProperties {
 		libraryDirs = libraryDirs == null ? List.of("../media") : List.copyOf(libraryDirs);
-		chunkSizeBytes = chunkSizeBytes <= 0 ? 1_048_576L : chunkSizeBytes;
+		chunkSizeBytes = chunkSizeBytes <= 0 ? 4_194_304L : chunkSizeBytes;
 		allowedExtensions = allowedExtensions == null
 				? Set.of("mp4", "m4v", "webm", "mkv", "mov")
 				: allowedExtensions.stream()

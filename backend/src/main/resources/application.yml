@@ -5,6 +5,9 @@ spring:
 server:
   address: 0.0.0.0
   port: ${PORT:8080}
+  compression:
+    enabled: true
+    mime-types: text/html,text/xml,text/plain,text/css,text/vtt,application/javascript,application/json,application/vnd.apple.mpegurl
 
 management:
   endpoints:
@@ -15,7 +18,7 @@ management:
 streamtv:
   media:
     library-dirs: ${STREAMTV_MEDIA_DIRS:../media}
-    chunk-size-bytes: 1048576
+    chunk-size-bytes: ${STREAMTV_CHUNK_SIZE_BYTES:4194304}
     allowed-extensions:
       - mp4
       - m4v
@@ -31,6 +34,12 @@ streamtv:
     hls-segment-seconds: 4
     hls-startup-timeout-seconds: 20
     hls-session-idle-minutes: 30
+  web:
+    static-dir: ${STREAMTV_WEB_DIR:}
+  monitoring:
+    loopback-only: ${STREAMTV_MONITORING_LOOPBACK_ONLY:true}
+    active-session-ttl-seconds: 45
+    recent-events-limit: 40
   cors:
     allowed-origin-patterns:
       - "*"

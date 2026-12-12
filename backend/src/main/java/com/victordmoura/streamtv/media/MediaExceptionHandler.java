@@ -3,6 +3,7 @@ package com.victordmoura.streamtv.media;
 import com.victordmoura.streamtv.hls.AudioTrackNotFoundException;
 import com.victordmoura.streamtv.hls.HlsSegmentNotFoundException;
 import com.victordmoura.streamtv.hls.HlsUnavailableException;
+import com.victordmoura.streamtv.monitoring.MonitoringAccessDeniedException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -70,6 +71,14 @@ public class MediaExceptionHandler extends ResponseEntityExceptionHandler {
 		);
 		problem.setTitle("HLS Stream Unavailable");
 		problem.setProperty("code", "HLS_UNAVAILABLE");
+		return problem;
+	}
+
+	@ExceptionHandler(MonitoringAccessDeniedException.class)
+	public ProblemDetail handleMonitoringAccessDenied(MonitoringAccessDeniedException ex) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+		problem.setTitle("Monitoring Access Denied");
+		problem.setProperty("code", "MONITORING_LOOPBACK_ONLY");
 		return problem;
 	}
 
