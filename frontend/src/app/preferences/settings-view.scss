@@ -93,27 +93,6 @@
   gap: 0.25rem;
   text-align: center;
   pointer-events: none;
-  transition:
-    top 180ms var(--ease-cinema),
-    bottom 180ms var(--ease-cinema),
-    transform 180ms var(--ease-cinema);
-}
-
-.preview-pos-bottom {
-  bottom: 7%;
-}
-
-.preview-pos-raised {
-  bottom: 22%;
-}
-
-.preview-pos-middle {
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.preview-pos-top {
-  top: 7%;
 }
 
 .preview-toolbar {

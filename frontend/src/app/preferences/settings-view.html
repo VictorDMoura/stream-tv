@@ -3,7 +3,7 @@
     <div>
       <h2>Configurações &amp; Pré-visualização</h2>
       <p class="settings-subtitle">
-        Personalize legendas e idiomas padrão antes de iniciar o filme — ou ajuste ao vivo durante a
+        Personalize legendas e áudio padrão antes de iniciar o filme — ou ajuste ao vivo durante a
         reprodução.
       </p>
     </div>
@@ -30,13 +30,15 @@
 
         <div class="preview-vignette" aria-hidden="true"></div>
 
-        <div [class]="captionBoxClass()" aria-label="Exemplo ao vivo da legenda">
+        <div
+          class="preview-caption-box"
+          [style.bottom.%]="preferences().subtitleVerticalPosition"
+          aria-label="Exemplo ao vivo da legenda"
+        >
           <span [class]="subtitleSampleClass()">
             A noite cai sobre a cidade enquanto a jornada começa.
           </span>
-          <span [class]="subtitleSampleClass()">
-            — Ajuste cor, tamanho, fundo e posição em tempo real.
-          </span>
+          <span [class]="subtitleSampleClass()"> — Ajuste estilo e altura em tempo real. </span>
         </div>
       </div>
 
@@ -60,125 +62,176 @@
 
       <p class="preview-tip">
         Dica: durante qualquer filme, pressione <strong>S</strong> ou clique em
-        <strong>⚙ Ajustes</strong> para alterar estilo, posição e sincronia da legenda ao vivo.
+        <strong>⚙ Ajustes</strong> para abrir os submenus de <strong>Legendas</strong> e
+        <strong>Áudio</strong> sobre a cena real.
       </p>
     </div>
 
     <div class="controls-column">
-      <div class="control-group">
-        <h3>Cor da legenda</h3>
-        <div class="choice-grid" role="group" aria-label="Cor da legenda">
-          @for (opt of colorOptions; track opt.value) {
-            <button
-              type="button"
-              class="choice-pill"
-              [class.is-selected]="preferences().subtitleColor === opt.value"
-              [attr.aria-pressed]="preferences().subtitleColor === opt.value"
+      <div class="submenu-tabs" role="tablist" aria-label="Categorias de configurações">
+        <button
+          type="button"
+          role="tab"
+          class="submenu-tab"
+          [class.is-active]="activeSubmenu() === 'subtitles'"
+          [attr.aria-selected]="activeSubmenu() === 'subtitles'"
+          data-tv-focusable="true"
+          (click)="selectSubmenu('subtitles')"
+        >
+          💬 Legendas
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="submenu-tab"
+          [class.is-active]="activeSubmenu() === 'audio'"
+          [attr.aria-selected]="activeSubmenu() === 'audio'"
+          data-tv-focusable="true"
+          (click)="selectSubmenu('audio')"
+        >
+          🔊 Áudio
+        </button>
+      </div>
+
+      @if (activeSubmenu() === 'subtitles') {
+        <div class="control-group">
+          <h3>Cor da legenda</h3>
+          <div class="choice-grid" role="group" aria-label="Cor da legenda">
+            @for (opt of colorOptions; track opt.value) {
+              <button
+                type="button"
+                class="choice-pill"
+                [class.is-selected]="preferences().subtitleColor === opt.value"
+                [attr.aria-pressed]="preferences().subtitleColor === opt.value"
+                data-tv-focusable="true"
+                (click)="setSubtitleColor(opt.value)"
+              >
+                @if (opt.swatch) {
+                  <span
+                    class="color-swatch"
+                    [style.background]="opt.swatch"
+                    aria-hidden="true"
+                  ></span>
+                }
+                <span>{{ opt.label }}</span>
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="control-group">
+          <h3>Tamanho da fonte</h3>
+          <div class="choice-grid" role="group" aria-label="Tamanho da fonte da legenda">
+            @for (opt of sizeOptions; track opt.value) {
+              <button
+                type="button"
+                class="choice-pill"
+                [class.is-selected]="preferences().subtitleSize === opt.value"
+                [attr.aria-pressed]="preferences().subtitleSize === opt.value"
+                data-tv-focusable="true"
+                (click)="setSubtitleSize(opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="control-group">
+          <h3>Fundo da legenda</h3>
+          <div class="choice-grid" role="group" aria-label="Fundo da legenda">
+            @for (opt of bgOptions; track opt.value) {
+              <button
+                type="button"
+                class="choice-pill"
+                [class.is-selected]="preferences().subtitleBackground === opt.value"
+                [attr.aria-pressed]="preferences().subtitleBackground === opt.value"
+                data-tv-focusable="true"
+                (click)="setSubtitleBackground(opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="range-control">
+            <div class="range-head">
+              <h3>Altura na tela</h3>
+              <span class="range-value">{{ preferences().subtitleVerticalPosition }}%</span>
+            </div>
+            <label class="sr-only" for="settings-subtitle-height">Altura da legenda na tela</label>
+            <input
+              id="settings-subtitle-height"
+              type="range"
+              class="range-slider"
               data-tv-focusable="true"
-              (click)="setSubtitleColor(opt.value)"
-            >
-              @if (opt.swatch) {
-                <span
-                  class="color-swatch"
-                  [style.background]="opt.swatch"
-                  aria-hidden="true"
-                ></span>
+              [min]="minVerticalPosition"
+              [max]="maxVerticalPosition"
+              step="1"
+              [value]="preferences().subtitleVerticalPosition"
+              (input)="onSubtitleHeightInput($event)"
+              (change)="onSubtitleHeightCommit($event)"
+            />
+            <div class="range-scale">
+              <span>Rodapé</span>
+              @if (preferences().subtitleVerticalPosition !== defaultVerticalPosition) {
+                <button
+                  type="button"
+                  class="range-reset-btn"
+                  data-tv-focusable="true"
+                  (click)="resetSubtitleHeight()"
+                >
+                  Padrão ({{ defaultVerticalPosition }}%)
+                </button>
               }
-              <span>{{ opt.label }}</span>
-            </button>
-          }
+              <span>Topo</span>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <div class="control-group">
-        <h3>Tamanho da fonte</h3>
-        <div class="choice-grid" role="group" aria-label="Tamanho da fonte da legenda">
-          @for (opt of sizeOptions; track opt.value) {
-            <button
-              type="button"
-              class="choice-pill"
-              [class.is-selected]="preferences().subtitleSize === opt.value"
-              [attr.aria-pressed]="preferences().subtitleSize === opt.value"
-              data-tv-focusable="true"
-              (click)="setSubtitleSize(opt.value)"
-            >
-              {{ opt.label }}
-            </button>
-          }
+        <div class="control-group">
+          <h3>Idioma padrão de legenda</h3>
+          <div class="choice-grid" role="group" aria-label="Idioma padrão de legenda">
+            @for (opt of subtitleLangOptions; track opt.value) {
+              <button
+                type="button"
+                class="choice-pill"
+                [class.is-selected]="preferences().preferredSubtitleLanguage === opt.value"
+                [attr.aria-pressed]="preferences().preferredSubtitleLanguage === opt.value"
+                data-tv-focusable="true"
+                (click)="setPreferredSubtitle(opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            }
+          </div>
         </div>
-      </div>
-
-      <div class="control-group">
-        <h3>Fundo da legenda</h3>
-        <div class="choice-grid" role="group" aria-label="Fundo da legenda">
-          @for (opt of bgOptions; track opt.value) {
-            <button
-              type="button"
-              class="choice-pill"
-              [class.is-selected]="preferences().subtitleBackground === opt.value"
-              [attr.aria-pressed]="preferences().subtitleBackground === opt.value"
-              data-tv-focusable="true"
-              (click)="setSubtitleBackground(opt.value)"
-            >
-              {{ opt.label }}
-            </button>
-          }
+      } @else {
+        <div class="control-group">
+          <h3>Idioma padrão de áudio</h3>
+          <div class="choice-grid" role="group" aria-label="Idioma padrão de áudio">
+            @for (opt of audioOptions; track opt.value) {
+              <button
+                type="button"
+                class="choice-pill"
+                [class.is-selected]="preferences().preferredAudioLanguage === opt.value"
+                [attr.aria-pressed]="preferences().preferredAudioLanguage === opt.value"
+                data-tv-focusable="true"
+                (click)="setPreferredAudio(opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            }
+          </div>
+          <p class="preview-tip">
+            Em filmes Dual Audio, o player seleciona automaticamente o idioma preferido acima. Você
+            também pode trocar a faixa a qualquer momento pelo botão verde do controle ou no submenu
+            <strong>Áudio</strong> em <strong>⚙ Ajustes</strong>.
+          </p>
         </div>
-      </div>
-
-      <div class="control-group">
-        <h3>Posição na tela</h3>
-        <div class="choice-grid" role="group" aria-label="Posição da legenda na tela">
-          @for (opt of positionOptions; track opt.value) {
-            <button
-              type="button"
-              class="choice-pill"
-              [class.is-selected]="preferences().subtitlePosition === opt.value"
-              [attr.aria-pressed]="preferences().subtitlePosition === opt.value"
-              data-tv-focusable="true"
-              (click)="setSubtitlePosition(opt.value)"
-            >
-              {{ opt.label }}
-            </button>
-          }
-        </div>
-      </div>
-
-      <div class="control-group">
-        <h3>Idioma padrão de áudio</h3>
-        <div class="choice-grid" role="group" aria-label="Idioma padrão de áudio">
-          @for (opt of audioOptions; track opt.value) {
-            <button
-              type="button"
-              class="choice-pill"
-              [class.is-selected]="preferences().preferredAudioLanguage === opt.value"
-              [attr.aria-pressed]="preferences().preferredAudioLanguage === opt.value"
-              data-tv-focusable="true"
-              (click)="setPreferredAudio(opt.value)"
-            >
-              {{ opt.label }}
-            </button>
-          }
-        </div>
-      </div>
-
-      <div class="control-group">
-        <h3>Idioma padrão de legenda</h3>
-        <div class="choice-grid" role="group" aria-label="Idioma padrão de legenda">
-          @for (opt of subtitleLangOptions; track opt.value) {
-            <button
-              type="button"
-              class="choice-pill"
-              [class.is-selected]="preferences().preferredSubtitleLanguage === opt.value"
-              [attr.aria-pressed]="preferences().preferredSubtitleLanguage === opt.value"
-              data-tv-focusable="true"
-              (click)="setPreferredSubtitle(opt.value)"
-            >
-              {{ opt.label }}
-            </button>
-          }
-        </div>
-      </div>
+      }
 
       <div class="control-actions">
         <button

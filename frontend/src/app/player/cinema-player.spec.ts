@@ -130,7 +130,7 @@ describe('CinemaPlayer', () => {
       subtitleBackground: 'opaque',
       preferredAudioLanguage: 'eng',
       preferredSubtitleLanguage: 'off',
-      subtitlePosition: 'bottom',
+      subtitleVerticalPosition: 8,
     });
 
     const fixture = TestBed.createComponent(CinemaPlayer);
@@ -166,6 +166,14 @@ describe('CinemaPlayer', () => {
     fixture.detectChanges();
     expect(root.querySelector('.settings-drawer')).toBeTruthy();
 
+    // Enter Legendas submenu
+    const subMenuBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find((b) =>
+      b.textContent?.includes('Legendas'),
+    ) as HTMLButtonElement | undefined;
+    expect(subMenuBtn).toBeTruthy();
+    subMenuBtn?.click();
+    fixture.detectChanges();
+
     const yellowBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find((b) =>
       b.textContent?.includes('Amarelo'),
     ) as HTMLButtonElement | undefined;
@@ -181,13 +189,20 @@ describe('CinemaPlayer', () => {
 
     expect(root.querySelector('video')?.classList.contains('cue-color-yellow')).toBe(true);
 
-    // First Escape closes drawer only, NOT the player
+    // First Escape returns from Legendas submenu to main Ajustes menu
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(root.querySelector('.settings-drawer')).toBeTruthy();
+    expect(root.querySelector('.settings-drawer h2')?.textContent).toContain('Ajustes ao vivo');
+    expect(closedSpy).not.toHaveBeenCalled();
+
+    // Second Escape closes drawer only, NOT the player
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     fixture.detectChanges();
     expect(root.querySelector('.settings-drawer')).toBeNull();
     expect(closedSpy).not.toHaveBeenCalled();
 
-    // Second Escape closes the player
+    // Third Escape closes the player
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(closedSpy).toHaveBeenCalledTimes(1);
   });
@@ -443,7 +458,7 @@ describe('CinemaPlayer', () => {
     });
   });
 
-  it('adjusts subtitle screen position and sync offset via drawer and G/H shortcuts', async () => {
+  it('navigates Legendas and Áudio submenus, adjusts fine height slider and sync offset', async () => {
     const fixture = TestBed.createComponent(CinemaPlayer);
     fixture.componentRef.setInput('media', sampleItem);
     fixture.detectChanges();
@@ -457,19 +472,31 @@ describe('CinemaPlayer', () => {
     Object.defineProperty(video, 'currentTime', { value: 120, configurable: true, writable: true });
     Object.defineProperty(video, 'duration', { value: 7325, configurable: true });
 
-    // Open Ajustes drawer and switch subtitle position to Topo
+    // Open Ajustes drawer -> enter Legendas submenu
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
     fixture.detectChanges();
 
-    const topBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find(
-      (b) => b.textContent?.trim() === 'Topo',
+    const subMenuBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find((b) =>
+      b.textContent?.includes('Legendas'),
     ) as HTMLButtonElement | undefined;
-    expect(topBtn).toBeTruthy();
-    topBtn?.click();
+    subMenuBtn?.click();
     fixture.detectChanges();
 
+    // Fine height slider adjusts height continuously on input and saves on change
+    const slider = root.querySelector<HTMLInputElement>('#player-subtitle-height');
+    expect(slider).toBeTruthy();
+    if (slider) {
+      slider.value = '35';
+      slider.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(root.querySelector('.range-value')?.textContent).toContain('35%');
+
+      slider.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    }
+
     const prefReq = httpMock.expectOne('/api/preferences');
-    expect(prefReq.request.body.subtitlePosition).toBe('top');
+    expect(prefReq.request.body.subtitleVerticalPosition).toBe(35);
     prefReq.flush(prefReq.request.body);
 
     // Press 'h' (+250ms) and click '+1s' (+1000ms -> +1250ms total)
@@ -499,5 +526,32 @@ describe('CinemaPlayer', () => {
     });
 
     expect(root.querySelector('.sync-value')?.textContent).toContain('+1,25s');
+
+    // Go back to main menu -> open Áudio submenu and switch audio track
+    const backBtn = root.querySelector('.drawer-back-btn') as HTMLButtonElement | null;
+    backBtn?.click();
+    fixture.detectChanges();
+
+    const audioMenuBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find((b) =>
+      b.textContent?.includes('Áudio'),
+    ) as HTMLButtonElement | undefined;
+    audioMenuBtn?.click();
+    fixture.detectChanges();
+
+    const engTrackBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find((b) =>
+      b.textContent?.includes('Original (ENG)'),
+    ) as HTMLButtonElement | undefined;
+    engTrackBtn?.click();
+    fixture.detectChanges();
+
+    const prog3 = httpMock.expectOne('/api/progress/vid-1');
+    expect(prog3.request.body.audioIndex).toBe(1);
+    prog3.flush({
+      mediaId: 'vid-1',
+      ...prog3.request.body,
+      completed: false,
+      updatedAt: '2026-12-12T12:00:02Z',
+    });
+    expect(root.textContent).toContain('Áudio: Original (ENG)');
   });
 });

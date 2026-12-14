@@ -79,19 +79,41 @@ describe('SettingsView', () => {
     expect(sampleLine?.classList.contains('cue-color-yellow')).toBe(true);
     expect(root.querySelector('.save-badge')?.textContent).toContain('Preferências salvas');
 
-    const topBtn = Array.from(root.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === 'Topo',
-    );
-    topBtn?.click();
-    fixture.detectChanges();
+    // Fine height slider adjusts preview immediately on input and persists on change
+    const slider = root.querySelector<HTMLInputElement>('#settings-subtitle-height');
+    expect(slider).toBeTruthy();
+    if (slider) {
+      slider.value = '42';
+      slider.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect((root.querySelector('.preview-caption-box') as HTMLElement).style.bottom).toBe('42%');
+
+      slider.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    }
 
     const posReq = httpMock.expectOne('/api/preferences');
-    expect(posReq.request.body.subtitlePosition).toBe('top');
+    expect(posReq.request.body.subtitleVerticalPosition).toBe(42);
     posReq.flush(posReq.request.body);
     fixture.detectChanges();
-    expect(root.querySelector('.preview-caption-box')?.classList.contains('preview-pos-top')).toBe(
-      true,
+
+    // Switch to Áudio submenu and select preferred audio language
+    const audioTab = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
+      (btn) => btn.textContent?.includes('Áudio'),
     );
+    expect(audioTab).toBeTruthy();
+    audioTab?.click();
+    fixture.detectChanges();
+
+    const engBtn = Array.from(root.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Inglês',
+    );
+    engBtn?.click();
+    fixture.detectChanges();
+
+    const audioReq = httpMock.expectOne('/api/preferences');
+    expect(audioReq.request.body.preferredAudioLanguage).toBe('eng');
+    audioReq.flush(audioReq.request.body);
   });
 
   it('falls back cleanly when preview frame image fails to load', () => {

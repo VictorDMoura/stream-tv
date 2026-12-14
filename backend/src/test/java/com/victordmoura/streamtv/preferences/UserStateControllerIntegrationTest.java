@@ -55,7 +55,7 @@ class UserStateControllerIntegrationTest {
 				  "subtitleBackground": "dark",
 				  "preferredAudioLanguage": "por",
 				  "preferredSubtitleLanguage": "pt-br",
-				  "subtitlePosition": "top"
+				  "subtitleVerticalPosition": 34
 				}
 				""";
 		mockMvc.perform(put("/api/preferences")
@@ -64,7 +64,7 @@ class UserStateControllerIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.subtitleColor").value("yellow"))
 				.andExpect(jsonPath("$.subtitleSize").value("xlarge"))
-				.andExpect(jsonPath("$.subtitlePosition").value("top"))
+				.andExpect(jsonPath("$.subtitleVerticalPosition").value(34))
 				.andExpect(jsonPath("$.preferredSubtitleLanguage").value("pt-br"));
 
 		String invalidPrefs = """

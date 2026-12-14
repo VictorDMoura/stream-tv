@@ -3,7 +3,10 @@ export type SubtitleSize = 'small' | 'medium' | 'large' | 'xlarge';
 export type SubtitleBackground = 'none' | 'soft' | 'dark' | 'opaque';
 export type PreferredAudioLanguage = 'auto' | 'por' | 'eng' | 'jpn' | 'spa';
 export type PreferredSubtitleLanguage = 'auto' | 'off' | 'pt-br' | 'por' | 'eng' | 'spa';
-export type SubtitlePosition = 'bottom' | 'raised' | 'middle' | 'top';
+
+export const MIN_SUBTITLE_VERTICAL_POSITION = 2;
+export const MAX_SUBTITLE_VERTICAL_POSITION = 88;
+export const DEFAULT_SUBTITLE_VERTICAL_POSITION = 8;
 
 export interface UserPreferences {
   subtitleColor: SubtitleColor;
@@ -11,7 +14,7 @@ export interface UserPreferences {
   subtitleBackground: SubtitleBackground;
   preferredAudioLanguage: PreferredAudioLanguage;
   preferredSubtitleLanguage: PreferredSubtitleLanguage;
-  subtitlePosition: SubtitlePosition;
+  subtitleVerticalPosition: number;
 }
 
 export interface PlaybackProgress {
@@ -45,23 +48,27 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   subtitleBackground: 'dark',
   preferredAudioLanguage: 'auto',
   preferredSubtitleLanguage: 'auto',
-  subtitlePosition: 'bottom',
+  subtitleVerticalPosition: DEFAULT_SUBTITLE_VERTICAL_POSITION,
 };
 
-export const SUBTITLE_POSITION_OPTIONS: PreferenceOption<SubtitlePosition>[] = [
-  { value: 'bottom', label: 'Rodapé' },
-  { value: 'raised', label: 'Elevada' },
-  { value: 'middle', label: 'Centro' },
-  { value: 'top', label: 'Topo' },
-];
+export function clampSubtitleVerticalPosition(value: number): number {
+  if (!Number.isFinite(value)) {
+    return DEFAULT_SUBTITLE_VERTICAL_POSITION;
+  }
+  return Math.max(
+    MIN_SUBTITLE_VERTICAL_POSITION,
+    Math.min(MAX_SUBTITLE_VERTICAL_POSITION, Math.round(value)),
+  );
+}
 
-/** Vertical cue line (percent from top) for each position; null keeps the native bottom placement. */
-export const SUBTITLE_POSITION_LINE: Record<SubtitlePosition, number | null> = {
-  bottom: null,
-  raised: 72,
-  middle: 48,
-  top: 6,
-};
+/** Converts height-from-bottom (2..88%) to WebVTT cue.line (percentage from top). */
+export function subtitleHeightToCueLine(verticalPosition: number): number | null {
+  const clamped = clampSubtitleVerticalPosition(verticalPosition);
+  if (clamped === DEFAULT_SUBTITLE_VERTICAL_POSITION) {
+    return null;
+  }
+  return Math.max(4, Math.min(92, 96 - clamped));
+}
 
 export const SUBTITLE_OFFSET_STEP_MS = 250;
 export const SUBTITLE_OFFSET_LIMIT_MS = 30_000;

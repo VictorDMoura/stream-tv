@@ -19,14 +19,15 @@ import { FileSizePipe } from '../media/file-size.pipe';
 import { AudioTrack, MediaDetails, MediaItem, SubtitleTrack } from '../media/media.models';
 import { MediaService } from '../media/media.service';
 import {
+  DEFAULT_SUBTITLE_VERTICAL_POSITION,
+  MAX_SUBTITLE_VERTICAL_POSITION,
+  MIN_SUBTITLE_VERTICAL_POSITION,
   SUBTITLE_BG_OPTIONS,
   SUBTITLE_COLOR_OPTIONS,
   SUBTITLE_OFFSET_STEP_MS,
-  SUBTITLE_POSITION_OPTIONS,
   SUBTITLE_SIZE_OPTIONS,
   SubtitleBackground,
   SubtitleColor,
-  SubtitlePosition,
   SubtitleSize,
   clampSubtitleOffset,
   formatSubtitleOffset,
@@ -99,7 +100,9 @@ export class CinemaPlayer {
   protected readonly colorOptions = SUBTITLE_COLOR_OPTIONS;
   protected readonly sizeOptions = SUBTITLE_SIZE_OPTIONS;
   protected readonly bgOptions = SUBTITLE_BG_OPTIONS;
-  protected readonly positionOptions = SUBTITLE_POSITION_OPTIONS;
+  protected readonly minVerticalPosition = MIN_SUBTITLE_VERTICAL_POSITION;
+  protected readonly maxVerticalPosition = MAX_SUBTITLE_VERTICAL_POSITION;
+  protected readonly defaultVerticalPosition = DEFAULT_SUBTITLE_VERTICAL_POSITION;
   protected readonly preferences = this.userStateService.preferences;
 
   protected readonly details = signal<MediaDetails | null>(null);
@@ -110,6 +113,7 @@ export class CinemaPlayer {
   protected readonly isFullscreen = signal(false);
   protected readonly controlsVisible = signal(true);
   protected readonly settingsOpen = signal(false);
+  protected readonly settingsSubmenu = signal<'main' | 'subtitles' | 'audio'>('main');
   protected readonly isPlaying = signal(true);
   protected readonly statusMessage = signal<string | null>('Carregando vídeo...');
 
@@ -224,6 +228,21 @@ export class CinemaPlayer {
     formatSubtitleOffset(this.subtitleOffsetMs()),
   );
 
+  protected readonly subtitleSubmenuSummary = computed(() => {
+    const base = this.activeSubtitleLabel();
+    const height = this.preferences().subtitleVerticalPosition;
+    return `${base} · Altura ${height}%`;
+  });
+
+  protected readonly audioSubmenuSummary = computed(() => {
+    const active = this.activeAudioLabel();
+    const count = this.audioTracks().length;
+    if (!active) {
+      return 'Padrão do vídeo';
+    }
+    return count > 1 ? `${active} · ${count} faixas` : `${active} · Faixa única`;
+  });
+
   protected readonly resolutionBadge = computed(() => {
     const height = this.details()?.height;
     return height ? `${height}p` : null;
@@ -272,6 +291,7 @@ export class CinemaPlayer {
         this.lastPointerY = null;
         this.subtitleOffsetMs.set(0);
         this.settingsOpen.set(false);
+        this.settingsSubmenu.set('main');
         this.lastProgressSavedMs = 0;
         this.revealControls();
       });
@@ -340,14 +360,14 @@ export class CinemaPlayer {
         const video = this.videoPlayer()?.nativeElement;
         const activeId = this.selectedSubtitleId();
         const offsetMs = this.subtitleOffsetMs();
-        const position = this.preferences().subtitlePosition;
+        const verticalPosition = this.preferences().subtitleVerticalPosition;
         this.selectableSubtitles();
         if (!video?.textTracks) {
           return;
         }
         this.ensureTextTracksListener(video.textTracks);
         this.applyExclusiveSubtitleMode(video, activeId);
-        this.applyCueAdjustmentsToVideo(video, offsetMs, position, true);
+        this.applyCueAdjustmentsToVideo(video, offsetMs, verticalPosition, true);
       },
     });
   }
@@ -368,6 +388,19 @@ export class CinemaPlayer {
       return lang;
     }
     return `Faixa ${track.audioIndex + 1}`;
+  }
+
+  protected formatAudioMeta(track: AudioTrack): string {
+    const parts: string[] = [];
+    if (track.codec) {
+      parts.push(track.codec.toUpperCase());
+    }
+    if (track.channels) {
+      parts.push(
+        track.channels === 6 ? '5.1' : track.channels === 8 ? '7.1' : `${track.channels}.0`,
+      );
+    }
+    return parts.join(' · ');
   }
 
   protected selectAudioTrack(audioIndex: number): void {
@@ -424,18 +457,19 @@ export class CinemaPlayer {
   protected toggleSettings(): void {
     const next = !this.settingsOpen();
     this.settingsOpen.set(next);
+    this.settingsSubmenu.set('main');
     if (next) {
       this.clearHideTimer();
       this.controlsVisible.set(true);
-      queueMicrotask(() => {
-        const firstControl = this.playerContainer()?.nativeElement.querySelector<HTMLElement>(
-          '.settings-drawer [data-tv-focusable="true"]',
-        );
-        firstControl?.focus();
-      });
+      this.focusFirstDrawerControl();
     } else {
       this.revealControls();
     }
+  }
+
+  protected openSettingsSubmenu(submenu: 'main' | 'subtitles' | 'audio'): void {
+    this.settingsSubmenu.set(submenu);
+    this.focusFirstDrawerControl();
   }
 
   protected setSubtitleColor(subtitleColor: SubtitleColor): void {
@@ -450,8 +484,20 @@ export class CinemaPlayer {
     this.userStateService.updatePreferences({ subtitleBackground });
   }
 
-  protected setSubtitlePosition(subtitlePosition: SubtitlePosition): void {
-    this.userStateService.updatePreferences({ subtitlePosition });
+  protected onSubtitleHeightInput(event: Event): void {
+    const value = Number((event.target as HTMLInputElement).value);
+    this.userStateService.previewPreferences({ subtitleVerticalPosition: value });
+  }
+
+  protected onSubtitleHeightCommit(event: Event): void {
+    const value = Number((event.target as HTMLInputElement).value);
+    this.userStateService.updatePreferences({ subtitleVerticalPosition: value });
+  }
+
+  protected resetSubtitleHeight(): void {
+    this.userStateService.updatePreferences({
+      subtitleVerticalPosition: DEFAULT_SUBTITLE_VERTICAL_POSITION,
+    });
   }
 
   protected adjustSubtitleOffset(deltaMs: number): void {
@@ -476,9 +522,18 @@ export class CinemaPlayer {
     this.applyCueAdjustmentsToVideo(
       video,
       this.subtitleOffsetMs(),
-      this.preferences().subtitlePosition,
+      this.preferences().subtitleVerticalPosition,
       true,
     );
+  }
+
+  private focusFirstDrawerControl(): void {
+    queueMicrotask(() => {
+      const firstControl = this.playerContainer()?.nativeElement.querySelector<HTMLElement>(
+        '.settings-drawer [data-tv-focusable="true"]',
+      );
+      firstControl?.focus();
+    });
   }
 
   protected restartFromBeginning(): void {
@@ -667,6 +722,10 @@ export class CinemaPlayer {
     if (isBackKey(event)) {
       event.preventDefault();
       if (this.settingsOpen()) {
+        if (this.settingsSubmenu() !== 'main') {
+          this.openSettingsSubmenu('main');
+          return;
+        }
         this.settingsOpen.set(false);
         this.revealControls();
         return;
@@ -712,6 +771,11 @@ export class CinemaPlayer {
     }
 
     if (this.settingsOpen()) {
+      const activeEl = document.activeElement;
+      const onRangeSlider = activeEl instanceof HTMLInputElement && activeEl.type === 'range';
+      if (onRangeSlider && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        return;
+      }
       if (
         event.key === 'ArrowUp' ||
         event.key === 'ArrowDown' ||
@@ -1098,7 +1162,7 @@ export class CinemaPlayer {
   private applyCueAdjustmentsToVideo(
     video: HTMLVideoElement,
     offsetMs: number,
-    position: SubtitlePosition,
+    verticalPosition: number,
     forceRepaint: boolean,
   ): void {
     if (!video.textTracks) {
@@ -1107,7 +1171,7 @@ export class CinemaPlayer {
     this.isApplyingTrackMode = true;
     try {
       for (const track of Array.from(video.textTracks)) {
-        const count = applyCueAdjustments(track, offsetMs, position);
+        const count = applyCueAdjustments(track, offsetMs, verticalPosition);
         if (forceRepaint && count > 0 && track.mode === 'showing') {
           track.mode = 'hidden';
           track.mode = 'showing';

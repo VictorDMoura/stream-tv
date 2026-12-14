@@ -370,8 +370,14 @@ export class App implements OnInit {
     }
 
     const activeEl = document.activeElement;
+    const isRangeInput = activeEl instanceof HTMLInputElement && activeEl.type === 'range';
+    if (isRangeInput && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      return;
+    }
+
     const inTextInput =
-      activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
+      activeEl instanceof HTMLTextAreaElement ||
+      (activeEl instanceof HTMLInputElement && activeEl.type !== 'range');
 
     if (inTextInput) {
       if (event.key === 'Escape') {

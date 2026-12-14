@@ -6,6 +6,7 @@ import {
   PlaybackProgress,
   UpdateProgressRequest,
   UserPreferences,
+  clampSubtitleVerticalPosition,
 } from './user-preferences.models';
 
 @Injectable({ providedIn: 'root' })
@@ -24,7 +25,7 @@ export class UserStateService {
     this.http.get<UserPreferences>(`${base}/api/preferences`).subscribe({
       next: (prefs) => {
         if (prefs) {
-          this.preferences.set({ ...DEFAULT_USER_PREFERENCES, ...prefs });
+          this.preferences.set(this.normalizePreferences(prefs));
         }
       },
       error: () => {
@@ -46,8 +47,13 @@ export class UserStateService {
     });
   }
 
+  previewPreferences(patch: Partial<UserPreferences>): void {
+    const next = this.normalizePreferences({ ...this.preferences(), ...patch });
+    this.preferences.set(next);
+  }
+
   updatePreferences(patch: Partial<UserPreferences>): void {
-    const next: UserPreferences = { ...this.preferences(), ...patch };
+    const next = this.normalizePreferences({ ...this.preferences(), ...patch });
     this.preferences.set(next);
     this.saveStatus.set('saving');
     this.clearSaveTimer();
@@ -55,7 +61,7 @@ export class UserStateService {
     const base = this.mediaService.getApiBaseUrl();
     this.http.put<UserPreferences>(`${base}/api/preferences`, next).subscribe({
       next: (saved) => {
-        this.preferences.set({ ...DEFAULT_USER_PREFERENCES, ...saved });
+        this.preferences.set(this.normalizePreferences(saved));
         this.saveStatus.set('saved');
         this.saveStatusTimer = setTimeout(() => this.saveStatus.set('idle'), 2200);
       },
@@ -110,6 +116,14 @@ export class UserStateService {
 
   getProgress(mediaId: string): PlaybackProgress | null {
     return this.progressById()[mediaId] ?? null;
+  }
+
+  private normalizePreferences(prefs: Partial<UserPreferences>): UserPreferences {
+    const merged: UserPreferences = { ...DEFAULT_USER_PREFERENCES, ...prefs };
+    return {
+      ...merged,
+      subtitleVerticalPosition: clampSubtitleVerticalPosition(merged.subtitleVerticalPosition),
+    };
   }
 
   private clearSaveTimer(): void {

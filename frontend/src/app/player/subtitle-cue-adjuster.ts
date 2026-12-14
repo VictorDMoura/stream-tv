@@ -1,4 +1,4 @@
-import { SUBTITLE_POSITION_LINE, SubtitlePosition } from '../preferences/user-preferences.models';
+import { subtitleHeightToCueLine } from '../preferences/user-preferences.models';
 
 interface OriginalCueSnapshot {
   startTime: number;
@@ -17,7 +17,7 @@ const originalCueSnapshots = new WeakMap<TextTrackCue, OriginalCueSnapshot>();
 export function applyCueAdjustments(
   track: TextTrack,
   offsetMs: number,
-  position: SubtitlePosition,
+  verticalPosition: number,
 ): number {
   const cues = track.cues;
   if (!cues || cues.length === 0) {
@@ -25,7 +25,7 @@ export function applyCueAdjustments(
   }
 
   const offsetSeconds = offsetMs / 1000;
-  const targetLine = SUBTITLE_POSITION_LINE[position];
+  const targetLine = subtitleHeightToCueLine(verticalPosition);
   let updated = 0;
 
   for (const rawCue of Array.from(cues)) {
