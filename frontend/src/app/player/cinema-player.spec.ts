@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { MediaDetails, MediaItem } from '../media/media.models';
+import { UserStateService } from '../preferences/user-state.service';
 import { CinemaPlayer } from './cinema-player';
 
 describe('CinemaPlayer', () => {
@@ -80,6 +81,7 @@ describe('CinemaPlayer', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     httpMock.verify();
   });
 
@@ -99,6 +101,9 @@ describe('CinemaPlayer', () => {
     expect(video.getAttribute('controlsList')).toContain('nodownload');
     expect(video.getAttribute('controlsList')).toContain('noremoteplayback');
     expect(video.hasAttribute('disablePictureInPicture')).toBe(true);
+    expect(video.classList.contains('cue-color-white')).toBe(true);
+    expect(video.classList.contains('cue-size-medium')).toBe(true);
+    expect(video.classList.contains('cue-bg-dark')).toBe(true);
 
     const contextEvent = new MouseEvent('contextmenu', { cancelable: true });
     video.dispatchEvent(contextEvent);
@@ -115,6 +120,155 @@ describe('CinemaPlayer', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
     fixture.detectChanges();
     expect(root.textContent).toContain('CC: Desativada');
+  });
+
+  it('applies user preferred audio/subtitle languages and live subtitle styling classes', async () => {
+    const userState = TestBed.inject(UserStateService);
+    userState.preferences.set({
+      subtitleColor: 'yellow',
+      subtitleSize: 'large',
+      subtitleBackground: 'opaque',
+      preferredAudioLanguage: 'eng',
+      preferredSubtitleLanguage: 'off',
+      subtitleVerticalPosition: 8,
+    });
+
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/vid-1').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const video = root.querySelector('video') as HTMLVideoElement;
+    expect(video.classList.contains('cue-color-yellow')).toBe(true);
+    expect(video.classList.contains('cue-size-large')).toBe(true);
+    expect(video.classList.contains('cue-bg-opaque')).toBe(true);
+    expect(root.textContent).toContain('Áudio: Original (ENG)');
+    expect(root.textContent).toContain('CC: Desativada');
+  });
+
+  it('opens in-player settings drawer, updates subtitle style live, and closes drawer on Escape first', async () => {
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    const closedSpy = vi.fn();
+    fixture.componentInstance.closed.subscribe(closedSpy);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/vid-1').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+    fixture.detectChanges();
+    expect(root.querySelector('.settings-drawer')).toBeTruthy();
+
+    // Enter Legendas submenu
+    const subMenuBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find((b) =>
+      b.textContent?.includes('Legendas'),
+    ) as HTMLButtonElement | undefined;
+    expect(subMenuBtn).toBeTruthy();
+    subMenuBtn?.click();
+    fixture.detectChanges();
+
+    const yellowBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find((b) =>
+      b.textContent?.includes('Amarelo'),
+    ) as HTMLButtonElement | undefined;
+    expect(yellowBtn).toBeTruthy();
+    yellowBtn?.click();
+    fixture.detectChanges();
+
+    const putReq = httpMock.expectOne('/api/preferences');
+    expect(putReq.request.method).toBe('PUT');
+    expect(putReq.request.body.subtitleColor).toBe('yellow');
+    putReq.flush(putReq.request.body);
+    fixture.detectChanges();
+
+    expect(root.querySelector('video')?.classList.contains('cue-color-yellow')).toBe(true);
+
+    // First Escape returns from Legendas submenu to main Ajustes menu
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(root.querySelector('.settings-drawer')).toBeTruthy();
+    expect(root.querySelector('.settings-drawer h2')?.textContent).toContain('Ajustes ao vivo');
+    expect(closedSpy).not.toHaveBeenCalled();
+
+    // Second Escape closes drawer only, NOT the player
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(root.querySelector('.settings-drawer')).toBeNull();
+    expect(closedSpy).not.toHaveBeenCalled();
+
+    // Third Escape closes the player
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(closedSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('accelerates seek on held ArrowRight and commits currentTime once on keyup', async () => {
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/vid-1').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const video = root.querySelector('video') as HTMLVideoElement;
+    let currentTimeValue = 100;
+    const setterSpy = vi.fn((val: number) => {
+      currentTimeValue = val;
+    });
+    Object.defineProperty(video, 'currentTime', {
+      get: () => currentTimeValue,
+      set: setterSpy,
+      configurable: true,
+    });
+    Object.defineProperty(video, 'duration', { value: 7325, configurable: true });
+
+    let fakeNow = 10_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+
+    // Initial tap (+10s -> 110)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: false }));
+    fixture.detectChanges();
+    expect(currentTimeValue).toBe(110);
+    expect(setterSpy).toHaveBeenCalledTimes(1);
+
+    // Hold repeat at +1600ms (step = 30s -> preview 140, NO video.currentTime mutation yet)
+    fakeNow += 1600;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: true }));
+    fixture.detectChanges();
+    expect(setterSpy).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('.seek-hud')?.textContent).toContain('+40s');
+    expect(root.querySelector('.seek-hud')?.textContent).toContain('30s / pulso');
+
+    // Hold repeat at +3600ms (step = 60s -> preview 200, STILL no video.currentTime mutation)
+    fakeNow += 2000;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: true }));
+    fixture.detectChanges();
+    expect(setterSpy).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('.seek-hud')?.textContent).toContain('+1m 40s');
+    expect(root.querySelector('.seek-hud')?.textContent).toContain('60s / pulso');
+
+    // Release commits ONCE to 200 and persists progress
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight' }));
+    fixture.detectChanges();
+    expect(setterSpy).toHaveBeenCalledTimes(2);
+    expect(currentTimeValue).toBe(200);
+
+    const progressReq = httpMock.expectOne('/api/progress/vid-1');
+    expect(progressReq.request.method).toBe('PUT');
+    expect(progressReq.request.body.positionSeconds).toBe(200);
+    progressReq.flush({
+      mediaId: 'vid-1',
+      ...progressReq.request.body,
+      completed: false,
+      updatedAt: '2026-12-12T12:00:00Z',
+    });
   });
 
   it('requests fullscreen with webkit fallback and emits closed on Back key', async () => {
@@ -215,6 +369,189 @@ describe('CinemaPlayer', () => {
     // Must not re-fetch /api/media/vid-1 or reset user selections
     httpMock.expectNone('/api/media/vid-1');
     expect(root.textContent).toContain('CC: PT-BR (SRT)');
+    expect(root.textContent).toContain('Áudio: Original (ENG)');
+  });
+
+  it('allows fullscreen shortcut while settings drawer is open and keeps overlay hidden after manual hide', async () => {
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/vid-1').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const container = root.querySelector('.cinema-root') as HTMLElement;
+    const fullscreenMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(container, 'requestFullscreen', {
+      value: fullscreenMock,
+      configurable: true,
+    });
+
+    // Open Ajustes drawer, then press 'f' (fullscreen) -> must trigger fullscreen & close drawer
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+    fixture.detectChanges();
+    expect(root.querySelector('.settings-drawer')).toBeTruthy();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f' }));
+    fixture.detectChanges();
+    expect(fullscreenMock).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('.settings-drawer')).toBeNull();
+
+    // Click Ocultar barra -> immediate post-click pointermove must NOT re-show overlay bar
+    const hideBtn = Array.from(
+      root.querySelectorAll<HTMLButtonElement>('.overlay-bar button'),
+    ).find((btn) => btn.textContent?.includes('Ocultar barra'));
+    expect(hideBtn).toBeTruthy();
+    hideBtn?.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.overlay-bar')?.classList.contains('overlay-hidden')).toBe(true);
+
+    container.dispatchEvent(
+      new MouseEvent('pointermove', { bubbles: true, clientX: 200, clientY: 50 }),
+    );
+    fixture.detectChanges();
+    expect(root.querySelector('.overlay-bar')?.classList.contains('overlay-hidden')).toBe(true);
+  });
+
+  it('protects saved resume position from being overwritten by early timeupdate before seek lands', async () => {
+    const userState = TestBed.inject(UserStateService);
+    userState.progressById.set({
+      'vid-1': {
+        mediaId: 'vid-1',
+        positionSeconds: 600,
+        durationSeconds: 7325,
+        audioIndex: 1,
+        subtitleId: 'ext-1',
+        completed: false,
+        updatedAt: '2026-12-12T12:00:00Z',
+      },
+    });
+
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/vid-1').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
+    Object.defineProperty(video, 'currentTime', { value: 10, configurable: true, writable: true });
+    Object.defineProperty(video, 'duration', { value: 7325, configurable: true });
+
+    // Early timeupdate at 10s while resume target is 600s MUST NOT overwrite saved progress
+    video.dispatchEvent(new Event('timeupdate'));
+    httpMock.expectNone('/api/progress/vid-1');
+
+    // Once playback reaches 605s (near 600s), saving progress succeeds
+    Object.defineProperty(video, 'currentTime', { value: 605, configurable: true, writable: true });
+    video.dispatchEvent(new Event('timeupdate'));
+    const putReq = httpMock.expectOne('/api/progress/vid-1');
+    expect(putReq.request.body.positionSeconds).toBe(605);
+    putReq.flush({
+      mediaId: 'vid-1',
+      ...putReq.request.body,
+      completed: false,
+      updatedAt: '2026-12-12T12:05:00Z',
+    });
+  });
+
+  it('navigates Legendas and Áudio submenus, adjusts fine height slider and sync offset', async () => {
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/vid-1').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const video = root.querySelector('video') as HTMLVideoElement;
+    Object.defineProperty(video, 'currentTime', { value: 120, configurable: true, writable: true });
+    Object.defineProperty(video, 'duration', { value: 7325, configurable: true });
+
+    // Open Ajustes drawer -> enter Legendas submenu
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+    fixture.detectChanges();
+
+    const subMenuBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find((b) =>
+      b.textContent?.includes('Legendas'),
+    ) as HTMLButtonElement | undefined;
+    subMenuBtn?.click();
+    fixture.detectChanges();
+
+    // Fine height slider adjusts height continuously on input and saves on change
+    const slider = root.querySelector<HTMLInputElement>('#player-subtitle-height');
+    expect(slider).toBeTruthy();
+    if (slider) {
+      slider.value = '35';
+      slider.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(root.querySelector('.range-value')?.textContent).toContain('35%');
+
+      slider.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    }
+
+    const prefReq = httpMock.expectOne('/api/preferences');
+    expect(prefReq.request.body.subtitleVerticalPosition).toBe(35);
+    prefReq.flush(prefReq.request.body);
+
+    // Press 'h' (+250ms) and click '+1s' (+1000ms -> +1250ms total)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
+    fixture.detectChanges();
+    const prog1 = httpMock.expectOne('/api/progress/vid-1');
+    expect(prog1.request.body.subtitleOffsetMs).toBe(250);
+    prog1.flush({
+      mediaId: 'vid-1',
+      ...prog1.request.body,
+      completed: false,
+      updatedAt: '2026-12-12T12:00:00Z',
+    });
+
+    const plus1sBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find(
+      (b) => b.textContent?.trim() === '+1s',
+    ) as HTMLButtonElement | undefined;
+    plus1sBtn?.click();
+    fixture.detectChanges();
+    const prog2 = httpMock.expectOne('/api/progress/vid-1');
+    expect(prog2.request.body.subtitleOffsetMs).toBe(1250);
+    prog2.flush({
+      mediaId: 'vid-1',
+      ...prog2.request.body,
+      completed: false,
+      updatedAt: '2026-12-12T12:00:01Z',
+    });
+
+    expect(root.querySelector('.sync-value')?.textContent).toContain('+1,25s');
+
+    // Go back to main menu -> open Áudio submenu and switch audio track
+    const backBtn = root.querySelector('.drawer-back-btn') as HTMLButtonElement | null;
+    backBtn?.click();
+    fixture.detectChanges();
+
+    const audioMenuBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find((b) =>
+      b.textContent?.includes('Áudio'),
+    ) as HTMLButtonElement | undefined;
+    audioMenuBtn?.click();
+    fixture.detectChanges();
+
+    const engTrackBtn = Array.from(root.querySelectorAll('.settings-drawer button')).find((b) =>
+      b.textContent?.includes('Original (ENG)'),
+    ) as HTMLButtonElement | undefined;
+    engTrackBtn?.click();
+    fixture.detectChanges();
+
+    const prog3 = httpMock.expectOne('/api/progress/vid-1');
+    expect(prog3.request.body.audioIndex).toBe(1);
+    prog3.flush({
+      mediaId: 'vid-1',
+      ...prog3.request.body,
+      completed: false,
+      updatedAt: '2026-12-12T12:00:02Z',
+    });
     expect(root.textContent).toContain('Áudio: Original (ENG)');
   });
 });

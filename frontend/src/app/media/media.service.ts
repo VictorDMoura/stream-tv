@@ -36,11 +36,19 @@ export class MediaService {
     return `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(id)}/stream`;
   }
 
-  getHlsPlaylistUrl(mediaId: string, audioIndex: number): string {
-    return `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(mediaId)}/hls/${audioIndex}/index.m3u8`;
+  getHlsPlaylistUrl(mediaId: string, audioIndex: number, startSeconds?: number | null): string {
+    const base = `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(mediaId)}/hls/${audioIndex}/index.m3u8`;
+    if (startSeconds !== undefined && startSeconds !== null && startSeconds >= 5) {
+      return `${base}?startSeconds=${Math.floor(startSeconds)}`;
+    }
+    return base;
   }
 
   getSubtitleUrl(mediaId: string, trackId: string): string {
     return `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(mediaId)}/subtitles/${encodeURIComponent(trackId)}`;
+  }
+
+  getPreviewFrameUrl(mediaId: string): string {
+    return `${this.getApiBaseUrl()}/api/media/${encodeURIComponent(mediaId)}/preview-frame`;
   }
 }

@@ -45,6 +45,8 @@ streamtv:
     max-size-mb: ${STREAMTV_CACHE_MAX_SIZE_MB:10240}
     hls-ttl-hours: ${STREAMTV_CACHE_HLS_TTL_HOURS:72}
     subtitle-ttl-hours: ${STREAMTV_CACHE_SUBTITLE_TTL_HOURS:336}
+  user-state:
+    data-dir: ${STREAMTV_DATA_DIR:../data}
   web:
     static-dir: ${STREAMTV_WEB_DIR:}
   monitoring:

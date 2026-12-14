@@ -12,6 +12,7 @@ import { FileSizePipe } from './file-size.pipe';
 export class MediaCard {
   readonly card = input.required<MediaCardView>();
   readonly subLabel = input<string | null>(null);
+  readonly progressPercent = input<number | null>(null);
   readonly selected = output<void>();
   readonly focused = output<void>();
 }

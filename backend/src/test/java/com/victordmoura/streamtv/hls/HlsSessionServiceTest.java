@@ -180,6 +180,78 @@ class HlsSessionServiceTest {
 				.isInstanceOf(HlsSegmentNotFoundException.class);
 	}
 
+	@Test
+	void resumesDirectlyAtTargetSegmentForVodAndWaitsForCoverageOnRemux(
+			@TempDir Path tempDir
+	) throws Exception {
+		FfmpegProperties props = new FfmpegProperties(
+				"ffmpeg", "ffprobe", tempDir.toString(), 15, 60, 4, 5, 30
+		);
+		List<List<String>> launched = new ArrayList<>();
+
+		HlsProcessLauncher fakeLauncher = command -> {
+			launched.add(command);
+			Path playlistPath = Path.of(command.getLast());
+			Path sessionDir = playlistPath.getParent();
+			int startNumIdx = command.indexOf("-start_number");
+			if (startNumIdx >= 0) {
+				int startSeg = Integer.parseInt(command.get(startNumIdx + 1));
+				String segFile = String.format("seg_%05d.ts", startSeg);
+				Files.write(sessionDir.resolve(segFile), new byte[] {9, 9});
+			}
+			else {
+				Files.writeString(
+						playlistPath,
+						"#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:8.0,\nseg_00000.ts\n"
+								+ "#EXTINF:8.0,\nseg_00001.ts\n#EXT-X-ENDLIST\n",
+						StandardCharsets.UTF_8
+				);
+			}
+			return new HlsProcessLauncher.HlsProcessHandle() {
+				@Override
+				public boolean isAlive() {
+					return false;
+				}
+
+				@Override
+				public int exitCodeOrMinusOne() {
+					return 0;
+				}
+
+				@Override
+				public void stop() {
+				}
+			};
+		};
+
+		HlsSessionService service = new HlsSessionService(props, new HlsCommandBuilder(props), fakeLauncher);
+		MediaAsset asset = sampleAsset(tempDir);
+		MediaProbeInfo hevcMovie = new MediaProbeInfo(
+				120.0, 1920, 1080, "hevc", "yuv420p10le",
+				List.of(new AudioTrack(1, 0, "aac", "por", null, 6, true)),
+				List.of()
+		);
+
+		// Synthetic VOD resume at 40s should start FFmpeg directly at segment 10 (not 0)
+		service.resolvePlaylist(asset, hevcMovie, 0, 40.0);
+		assertThat(launched).hasSize(1);
+		assertThat(launched.getFirst()).containsSubsequence("-ss", "40");
+		assertThat(launched.getFirst()).containsSubsequence("-start_number", "10");
+
+		// Remuxed H.264 resume at 12s calculates total playlist duration accurately
+		assertThat(HlsSessionService.playlistDurationSeconds(
+				"#EXTINF:6.5,\nseg_00000.ts\n#EXTINF:6.5,\nseg_00001.ts\n"
+		)).isEqualTo(13.0);
+
+		MediaProbeInfo h264Movie = new MediaProbeInfo(
+				16.0, 1920, 1080, "h264", "yuv420p",
+				List.of(new AudioTrack(1, 0, "aac", "por", null, 2, true)),
+				List.of()
+		);
+		Resource remuxPlaylist = service.resolvePlaylist(asset, h264Movie, 0, 12.0);
+		assertThat(remuxPlaylist.getContentAsString(StandardCharsets.UTF_8)).contains("seg_00001.ts");
+	}
+
 	private MediaAsset sampleAsset(Path tempDir) {
 		MediaItem item = new MediaItem(
 				"vid-hls-1",

@@ -29,7 +29,7 @@ public class WebConfig implements WebMvcConfigurer {
 	public void addCorsMappings(CorsRegistry registry) {
 		registry.addMapping("/api/**")
 				.allowedOriginPatterns(corsProperties.allowedOriginPatterns().toArray(String[]::new))
-				.allowedMethods("GET", "HEAD", "OPTIONS")
+				.allowedMethods("GET", "PUT", "DELETE", "HEAD", "OPTIONS")
 				.allowedHeaders("Range", "Origin", "Accept", "Content-Type")
 				.exposedHeaders("Accept-Ranges", "Content-Range", "Content-Length", "Content-Type")
 				.maxAge(3600);

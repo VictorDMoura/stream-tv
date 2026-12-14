@@ -21,23 +21,44 @@ import { MediaItem } from './media/media.models';
 import { MediaService } from './media/media.service';
 import { CinemaPlayer } from './player/cinema-player';
 import { isBackKey } from './player/remote-keys';
+import { formatPlaybackTimestamp } from './player/seek-accelerator';
+import { SettingsView } from './preferences/settings-view';
+import { UserStateService } from './preferences/user-state.service';
 
-export type CatalogSection = 'home' | 'folders' | 'all' | 'search';
+export type CatalogSection = 'home' | 'folders' | 'all' | 'search' | 'settings';
 type ArrowDirection = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
+
+export interface ContinueWatchingEntry {
+  card: MediaCardView;
+  progressPercent: number;
+  resumeLabel: string;
+  updatedAt: string;
+}
+
+interface StreamTvHistoryState {
+  streamTv: true;
+  view: 'catalog' | 'player';
+  section: CatalogSection;
+  folderKey: string | null;
+  mediaId: string | null;
+}
 
 @Component({
   selector: 'app-root',
-  imports: [CinemaPlayer, FileSizePipe, MediaCard],
+  imports: [CinemaPlayer, FileSizePipe, MediaCard, SettingsView],
   styleUrl: './app.scss',
   templateUrl: './app.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(window:keydown)': 'handleCatalogKey($event)',
+    '(window:popstate)': 'handlePopState($event)',
   },
 })
 export class App implements OnInit {
   private readonly mediaService = inject(MediaService);
+  private readonly userStateService = inject(UserStateService);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
+  private pendingBackSync = false;
 
   protected readonly items = signal<MediaItem[]>([]);
   protected readonly loading = signal(false);
@@ -99,8 +120,67 @@ export class App implements OnInit {
     return standalone[0] ?? allCards[0];
   });
 
+  protected readonly continueWatchingCards = computed<ContinueWatchingEntry[]>(() => {
+    const progressMap = this.userStateService.progressById();
+    const entries: ContinueWatchingEntry[] = [];
+    for (const card of this.cards()) {
+      const progress = progressMap[card.item.id];
+      if (!progress || progress.completed || progress.positionSeconds < 10) {
+        continue;
+      }
+      const percent =
+        progress.durationSeconds > 0
+          ? Math.min(
+              100,
+              Math.max(2, Math.round((progress.positionSeconds / progress.durationSeconds) * 100)),
+            )
+          : 15;
+      entries.push({
+        card,
+        progressPercent: percent,
+        resumeLabel: `Retomar de ${formatPlaybackTimestamp(progress.positionSeconds)}`,
+        updatedAt: progress.updatedAt,
+      });
+    }
+    return entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  });
+
+  protected readonly spotlightResumeLabel = computed<string | null>(() => {
+    const hero = this.spotlightCard();
+    if (!hero) {
+      return null;
+    }
+    const progress = this.userStateService.progressById()[hero.item.id];
+    if (!progress || progress.completed || progress.positionSeconds < 10) {
+      return null;
+    }
+    return `Continuar de ${formatPlaybackTimestamp(progress.positionSeconds)}`;
+  });
+
   ngOnInit(): void {
+    this.replaceHistoryState({
+      streamTv: true,
+      view: 'catalog',
+      section: 'home',
+      folderKey: null,
+      mediaId: null,
+    });
+    this.userStateService.loadAll();
     this.loadCatalog();
+  }
+
+  protected progressPercentFor(mediaId: string): number | null {
+    const progress = this.userStateService.progressById()[mediaId];
+    if (!progress || progress.completed || progress.positionSeconds < 10) {
+      return null;
+    }
+    if (progress.durationSeconds <= 0) {
+      return 15;
+    }
+    return Math.min(
+      100,
+      Math.max(2, Math.round((progress.positionSeconds / progress.durationSeconds) * 100)),
+    );
   }
 
   protected loadCatalog(forceRefresh = false): void {
@@ -120,9 +200,19 @@ export class App implements OnInit {
   }
 
   protected selectSection(section: CatalogSection): void {
+    const changed = this.activeSection() !== section || this.activeFolderKey() !== null;
     this.activeSection.set(section);
     if (section !== 'folders') {
       this.activeFolderKey.set(null);
+    }
+    if (changed) {
+      this.pushHistoryState({
+        streamTv: true,
+        view: 'catalog',
+        section,
+        folderKey: null,
+        mediaId: null,
+      });
     }
     if (section === 'search') {
       queueMicrotask(() => {
@@ -134,10 +224,24 @@ export class App implements OnInit {
   protected openFolder(folderKey: string): void {
     this.activeSection.set('folders');
     this.activeFolderKey.set(folderKey);
+    this.pushHistoryState({
+      streamTv: true,
+      view: 'catalog',
+      section: 'folders',
+      folderKey,
+      mediaId: null,
+    });
   }
 
   protected closeFolder(): void {
     this.activeFolderKey.set(null);
+    this.replaceHistoryState({
+      streamTv: true,
+      view: 'catalog',
+      section: 'folders',
+      folderKey: null,
+      mediaId: null,
+    });
   }
 
   protected onSearchInput(event: Event): void {
@@ -156,10 +260,108 @@ export class App implements OnInit {
 
   protected playItem(item: MediaItem): void {
     this.selectedItem.set(item);
+    this.pushHistoryState({
+      streamTv: true,
+      view: 'player',
+      section: this.activeSection(),
+      folderKey: this.activeFolderKey(),
+      mediaId: item.id,
+    });
   }
 
   protected closePlayer(): void {
     this.selectedItem.set(null);
+    if (typeof window !== 'undefined') {
+      const current = this.readHistoryState(window.history.state);
+      if (current?.view === 'player') {
+        this.pendingBackSync = true;
+        window.history.back();
+      }
+    }
+  }
+
+  protected handlePopState(event: PopStateEvent): void {
+    if (this.pendingBackSync) {
+      this.pendingBackSync = false;
+      return;
+    }
+
+    const state = this.readHistoryState(event.state);
+
+    if (this.selectedItem() !== null && state?.view !== 'player') {
+      this.selectedItem.set(null);
+      this.activeSection.set(state?.section ?? 'home');
+      this.activeFolderKey.set(state?.folderKey ?? null);
+      return;
+    }
+
+    if (state?.view === 'player' && state.mediaId) {
+      const matched = this.items().find((item) => item.id === state.mediaId) ?? null;
+      this.selectedItem.set(matched);
+      if (!matched) {
+        this.activeSection.set(state.section);
+        this.activeFolderKey.set(state.folderKey);
+      }
+      return;
+    }
+
+    if (state?.view === 'catalog') {
+      this.selectedItem.set(null);
+      this.activeSection.set(state.section);
+      this.activeFolderKey.set(state.folderKey);
+      return;
+    }
+
+    this.selectedItem.set(null);
+    this.activeSection.set('home');
+    this.activeFolderKey.set(null);
+  }
+
+  private pushHistoryState(state: StreamTvHistoryState): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    this.pendingBackSync = false;
+    try {
+      window.history.pushState(state, '');
+    } catch {
+      // Ignore History API restrictions in embedded webviews
+    }
+  }
+
+  private replaceHistoryState(state: StreamTvHistoryState): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    try {
+      window.history.replaceState(state, '');
+    } catch {
+      // Ignore History API restrictions in embedded webviews
+    }
+  }
+
+  private readHistoryState(raw: unknown): StreamTvHistoryState | null {
+    if (typeof raw !== 'object' || raw === null) {
+      return null;
+    }
+    const candidate = raw as Partial<StreamTvHistoryState>;
+    if (candidate.streamTv !== true) {
+      return null;
+    }
+    if (candidate.view !== 'catalog' && candidate.view !== 'player') {
+      return null;
+    }
+    const validSections: CatalogSection[] = ['home', 'folders', 'all', 'search', 'settings'];
+    const section = validSections.includes(candidate.section as CatalogSection)
+      ? (candidate.section as CatalogSection)
+      : 'home';
+    return {
+      streamTv: true,
+      view: candidate.view,
+      section,
+      folderKey: typeof candidate.folderKey === 'string' ? candidate.folderKey : null,
+      mediaId: typeof candidate.mediaId === 'string' ? candidate.mediaId : null,
+    };
   }
 
   protected handleCatalogKey(event: KeyboardEvent): void {
@@ -168,8 +370,14 @@ export class App implements OnInit {
     }
 
     const activeEl = document.activeElement;
+    const isRangeInput = activeEl instanceof HTMLInputElement && activeEl.type === 'range';
+    if (isRangeInput && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      return;
+    }
+
     const inTextInput =
-      activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
+      activeEl instanceof HTMLTextAreaElement ||
+      (activeEl instanceof HTMLInputElement && activeEl.type !== 'range');
 
     if (inTextInput) {
       if (event.key === 'Escape') {

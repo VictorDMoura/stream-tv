@@ -4,6 +4,11 @@ import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { App } from './app';
 import { MediaDetails, MediaItem } from './media/media.models';
+import {
+  DEFAULT_USER_PREFERENCES,
+  PlaybackProgress,
+  UserPreferences,
+} from './preferences/user-preferences.models';
 
 describe('App', () => {
   let httpMock: HttpTestingController;
@@ -52,6 +57,18 @@ describe('App', () => {
     subtitles: [],
   };
 
+  function flushInitialBootstrap(
+    media: MediaItem[] = sampleMedia,
+    prefs: UserPreferences = DEFAULT_USER_PREFERENCES,
+    progress: PlaybackProgress[] = [],
+  ): void {
+    httpMock.expectOne('/api/preferences').flush(prefs);
+    httpMock.expectOne('/api/progress').flush(progress);
+    const mediaReq = httpMock.expectOne('/api/media');
+    expect(mediaReq.request.method).toBe('GET');
+    mediaReq.flush(media);
+  }
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
@@ -68,10 +85,7 @@ describe('App', () => {
   it('loads catalog with Cinema Obsidian hero spotlight and series collections', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-
-    const req = httpMock.expectOne('/api/media');
-    expect(req.request.method).toBe('GET');
-    req.flush(sampleMedia);
+    flushInitialBootstrap();
 
     await fixture.whenStable();
     fixture.detectChanges();
@@ -83,10 +97,55 @@ describe('App', () => {
     expect(compiled.querySelector('.media-size')?.textContent).toContain('2.00 MB');
   });
 
+  it('renders Continue Watching row and hero resume label when saved progress exists', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    flushInitialBootstrap(sampleMedia, DEFAULT_USER_PREFERENCES, [
+      {
+        mediaId: 'abc123',
+        positionSeconds: 1270,
+        durationSeconds: 3600,
+        audioIndex: 0,
+        subtitleId: null,
+        completed: false,
+        updatedAt: '2026-12-12T12:00:00Z',
+      },
+    ]);
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.hero-cta')?.textContent).toContain('Continuar de 21:10');
+    expect(compiled.textContent).toContain('Continuar assistindo');
+    expect(compiled.textContent).toContain('Retomar de 21:10');
+    expect(compiled.querySelector('.card-progress-fill')).toBeTruthy();
+  });
+
+  it('navigates into Settings view with live subtitle preview', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    flushInitialBootstrap();
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const settingsBtn = Array.from(compiled.querySelectorAll<HTMLButtonElement>('.nav-item')).find(
+      (btn) => btn.textContent?.includes('Configurações'),
+    );
+    expect(settingsBtn).toBeTruthy();
+    settingsBtn?.click();
+    fixture.detectChanges();
+
+    expect(compiled.querySelector('app-settings-view')).toBeTruthy();
+    expect(compiled.querySelector('.preview-stage')).toBeTruthy();
+  });
+
   it('navigates into a folder collection and returns on remote Back key', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-    httpMock.expectOne('/api/media').flush(sampleMedia);
+    flushInitialBootstrap();
 
     await fixture.whenStable();
     fixture.detectChanges();
@@ -109,7 +168,7 @@ describe('App', () => {
   it('filters catalog items in real time from the Search section', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-    httpMock.expectOne('/api/media').flush(sampleMedia);
+    flushInitialBootstrap();
 
     await fixture.whenStable();
     fixture.detectChanges();
@@ -138,7 +197,7 @@ describe('App', () => {
   it('opens cinema player with stream URL and closes on remote Back key', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-    httpMock.expectOne('/api/media').flush(sampleMedia);
+    flushInitialBootstrap();
 
     await fixture.whenStable();
     fixture.detectChanges();
@@ -162,5 +221,81 @@ describe('App', () => {
 
     expect(fixture.nativeElement.querySelector('video')).toBeNull();
     expect(fixture.nativeElement.querySelector('.media-card')).toBeTruthy();
+  });
+
+  it('pushes history state on playback and returns to catalog home on browser Back (popstate)', async () => {
+    const pushSpy = vi.spyOn(window.history, 'pushState');
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    flushInitialBootstrap();
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const card = fixture.nativeElement.querySelector('.media-card') as HTMLButtonElement;
+    card.click();
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/abc123').flush(sampleDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(pushSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ streamTv: true, view: 'player', mediaId: 'abc123' }),
+      '',
+    );
+    expect(fixture.nativeElement.querySelector('video')).toBeTruthy();
+
+    window.dispatchEvent(
+      new PopStateEvent('popstate', {
+        state: {
+          streamTv: true,
+          view: 'catalog',
+          section: 'home',
+          folderKey: null,
+          mediaId: null,
+        },
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('video')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.hero-title')?.textContent).toContain(
+      'Interstellar Demo',
+    );
+    pushSpy.mockRestore();
+  });
+
+  it('returns to home view on browser Back (popstate) from Settings section', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    flushInitialBootstrap();
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const settingsBtn = Array.from(compiled.querySelectorAll<HTMLButtonElement>('.nav-item')).find(
+      (btn) => btn.textContent?.includes('Configurações'),
+    );
+    settingsBtn?.click();
+    fixture.detectChanges();
+    expect(compiled.querySelector('app-settings-view')).toBeTruthy();
+
+    window.dispatchEvent(
+      new PopStateEvent('popstate', {
+        state: {
+          streamTv: true,
+          view: 'catalog',
+          section: 'home',
+          folderKey: null,
+          mediaId: null,
+        },
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(compiled.querySelector('app-settings-view')).toBeNull();
+    expect(compiled.querySelector('.hero-banner')).toBeTruthy();
   });
 });

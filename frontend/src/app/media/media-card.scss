@@ -68,6 +68,21 @@
     transform 150ms;
 }
 
+.card-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.card-progress-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-ice), #ffffff);
+}
+
 .card-body {
   padding: 0.95rem 1.1rem 1.05rem;
   display: flex;

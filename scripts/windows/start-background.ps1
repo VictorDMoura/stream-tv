@@ -87,8 +87,10 @@ if (Test-Path $cdsArchive) {
 $jvmArgs.Add('-Dspring.main.banner-mode=off')
 $jvmArgs.Add('-Dserver.tomcat.threads.max=16')
 $jvmArgs.Add("-Dserver.port=$Port")
+$dataDir = Join-Path $repoRoot 'data'
 $jvmArgs.Add("-Dstreamtv.media.library-dirs=$MediaDir")
 $jvmArgs.Add("-Dstreamtv.ffmpeg.cache-dir=$CacheDir")
+$jvmArgs.Add("-Dstreamtv.user-state.data-dir=$dataDir")
 $jvmArgs.Add("-Dstreamtv.web.static-dir=$webDir")
 $jvmArgs.Add("-Dlogging.file.name=$logFile")
 if ($ffmpegBinDir) {
