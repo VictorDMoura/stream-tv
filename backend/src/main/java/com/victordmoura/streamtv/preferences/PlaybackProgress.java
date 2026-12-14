@@ -8,7 +8,13 @@ public record PlaybackProgress(
 		double durationSeconds,
 		Integer audioIndex,
 		String subtitleId,
+		Integer subtitleOffsetMs,
 		boolean completed,
 		Instant updatedAt
 ) {
+
+	public PlaybackProgress {
+		// Older state files predate subtitle sync; treat a missing offset as "in sync".
+		subtitleOffsetMs = subtitleOffsetMs == null ? 0 : subtitleOffsetMs;
+	}
 }

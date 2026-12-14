@@ -286,6 +286,26 @@ body {
   flex-shrink: 0;
 }
 
+/* In-player subtitle sync controls */
+.drawer-sync-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sync-value {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent-ice);
+}
+
+.sync-hint {
+  margin: 0;
+  font-size: 0.73rem;
+  color: var(--text-muted);
+}
+
 /* Shared subtitle style classes (explicit for LG webOS Chromium ::cue compatibility) */
 .subtitle-sample-line {
   display: inline-block;

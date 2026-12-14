@@ -21,10 +21,15 @@ import { MediaService } from '../media/media.service';
 import {
   SUBTITLE_BG_OPTIONS,
   SUBTITLE_COLOR_OPTIONS,
+  SUBTITLE_OFFSET_STEP_MS,
+  SUBTITLE_POSITION_OPTIONS,
   SUBTITLE_SIZE_OPTIONS,
   SubtitleBackground,
   SubtitleColor,
+  SubtitlePosition,
   SubtitleSize,
+  clampSubtitleOffset,
+  formatSubtitleOffset,
   matchesLanguagePreference,
 } from '../preferences/user-preferences.models';
 import { UserStateService } from '../preferences/user-state.service';
@@ -42,11 +47,15 @@ import {
   formatPlaybackTimestamp,
   formatSignedSeekDelta,
 } from './seek-accelerator';
+import { applyCueAdjustments } from './subtitle-cue-adjuster';
 
 const OVERLAY_IDLE_MS = 3500;
+const MANUAL_HIDE_COOLDOWN_MS = 900;
+const POINTER_REVEAL_THRESHOLD_PX = 14;
 const PROGRESS_SAVE_INTERVAL_MS = 10_000;
 const MIN_RESUME_SECONDS = 10;
 const MIN_SAVE_SECONDS = 5;
+const RESUME_TOLERANCE_SECONDS = 20;
 const SEEK_COMMIT_DEBOUNCE_MS = 280;
 const SEEK_HUD_LINGER_MS = 950;
 
@@ -90,11 +99,14 @@ export class CinemaPlayer {
   protected readonly colorOptions = SUBTITLE_COLOR_OPTIONS;
   protected readonly sizeOptions = SUBTITLE_SIZE_OPTIONS;
   protected readonly bgOptions = SUBTITLE_BG_OPTIONS;
+  protected readonly positionOptions = SUBTITLE_POSITION_OPTIONS;
   protected readonly preferences = this.userStateService.preferences;
 
   protected readonly details = signal<MediaDetails | null>(null);
   protected readonly selectedAudioIndex = signal<number | null>(null);
   protected readonly selectedSubtitleId = signal<string | null>(null);
+  protected readonly subtitleOffsetMs = signal(0);
+  private readonly hlsStartSeconds = signal<number | null>(null);
   protected readonly isFullscreen = signal(false);
   protected readonly controlsVisible = signal(true);
   protected readonly settingsOpen = signal(false);
@@ -111,15 +123,20 @@ export class CinemaPlayer {
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
   private seekCommitTimer: ReturnType<typeof setTimeout> | null = null;
   private seekHudTimer: ReturnType<typeof setTimeout> | null = null;
+  private subtitleToastTimer: ReturnType<typeof setTimeout> | null = null;
   private hlsInstance: Hls | null = null;
   private attachedSourceUrl: string | null = null;
   private pendingSeekSeconds: number | null = null;
+  private activeResumeTargetSeconds: number | null = null;
   private attachSequence = 0;
   private isApplyingTrackMode = false;
   private listenedTextTracks: TextTrackList | null = null;
   private lastProgressSavedMs = 0;
   private lastSavedProgressKey: string | null = null;
   private hasCleanedUp = false;
+  private manualHideUntilMs = 0;
+  private lastPointerX: number | null = null;
+  private lastPointerY: number | null = null;
 
   private seekHoldDirection: 1 | -1 | null = null;
   private seekHoldStartMs = 0;
@@ -136,13 +153,18 @@ export class CinemaPlayer {
       return;
     }
     const tracks = this.selectableSubtitles();
-    let showingIndex = -1;
+    const showingIndices: number[] = [];
     for (let i = 0; i < video.textTracks.length; i++) {
       if (video.textTracks[i].mode === 'showing') {
-        showingIndex = i;
-        break;
+        showingIndices.push(i);
       }
     }
+    // Prevent browsers from auto-enabling a second subtitle track simultaneously
+    if (showingIndices.length > 1) {
+      this.applyExclusiveSubtitleMode(video, this.selectedSubtitleId());
+      return;
+    }
+    const showingIndex = showingIndices.length === 1 ? showingIndices[0] : -1;
     const nextId =
       showingIndex >= 0 && showingIndex < tracks.length ? tracks[showingIndex].id : null;
     if (this.selectedSubtitleId() !== nextId) {
@@ -169,7 +191,7 @@ export class CinemaPlayer {
     if (audioIndex === null) {
       return null;
     }
-    return this.mediaService.getHlsPlaylistUrl(this.media().id, audioIndex);
+    return this.mediaService.getHlsPlaylistUrl(this.media().id, audioIndex, this.hlsStartSeconds());
   });
 
   protected readonly audioTracks = computed<AudioTrack[]>(() => this.details()?.audioTracks ?? []);
@@ -197,6 +219,10 @@ export class CinemaPlayer {
     const found = this.selectableSubtitles().find((sub) => sub.id === activeId);
     return found ? found.label : 'Desativada';
   });
+
+  protected readonly subtitleOffsetLabel = computed(() =>
+    formatSubtitleOffset(this.subtitleOffsetMs()),
+  );
 
   protected readonly resolutionBadge = computed(() => {
     const height = this.details()?.height;
@@ -239,6 +265,12 @@ export class CinemaPlayer {
       untracked(() => {
         this.hasCleanedUp = false;
         this.lastSavedProgressKey = null;
+        this.activeResumeTargetSeconds = null;
+        this.hlsStartSeconds.set(null);
+        this.manualHideUntilMs = 0;
+        this.lastPointerX = null;
+        this.lastPointerY = null;
+        this.subtitleOffsetMs.set(0);
         this.settingsOpen.set(false);
         this.lastProgressSavedMs = 0;
         this.revealControls();
@@ -252,11 +284,18 @@ export class CinemaPlayer {
           const hasResume =
             saved !== null && !saved.completed && saved.positionSeconds >= MIN_RESUME_SECONDS;
 
+          this.subtitleOffsetMs.set(clampSubtitleOffset(saved?.subtitleOffsetMs ?? 0));
+
           if (hasResume) {
             this.pendingSeekSeconds = saved.positionSeconds;
+            this.activeResumeTargetSeconds = saved.positionSeconds;
+            this.hlsStartSeconds.set(saved.positionSeconds);
             this.statusMessage.set(
               `Retomando de ${formatPlaybackTimestamp(saved.positionSeconds)}...`,
             );
+          } else {
+            this.activeResumeTargetSeconds = null;
+            this.hlsStartSeconds.set(null);
           }
 
           this.selectedAudioIndex.set(
@@ -299,24 +338,16 @@ export class CinemaPlayer {
     afterRenderEffect({
       write: () => {
         const video = this.videoPlayer()?.nativeElement;
-        const tracks = this.selectableSubtitles();
         const activeId = this.selectedSubtitleId();
+        const offsetMs = this.subtitleOffsetMs();
+        const position = this.preferences().subtitlePosition;
+        this.selectableSubtitles();
         if (!video?.textTracks) {
           return;
         }
         this.ensureTextTracksListener(video.textTracks);
-        const activeIndex = activeId ? tracks.findIndex((t) => t.id === activeId) : -1;
-        this.isApplyingTrackMode = true;
-        try {
-          for (let i = 0; i < video.textTracks.length; i++) {
-            const desiredMode: TextTrackMode = i === activeIndex ? 'showing' : 'disabled';
-            if (video.textTracks[i].mode !== desiredMode) {
-              video.textTracks[i].mode = desiredMode;
-            }
-          }
-        } finally {
-          this.isApplyingTrackMode = false;
-        }
+        this.applyExclusiveSubtitleMode(video, activeId);
+        this.applyCueAdjustmentsToVideo(video, offsetMs, position, true);
       },
     });
   }
@@ -346,6 +377,8 @@ export class CinemaPlayer {
     const video = this.videoPlayer()?.nativeElement;
     if (video && Number.isFinite(video.currentTime) && video.currentTime > 1) {
       this.pendingSeekSeconds = video.currentTime;
+      this.activeResumeTargetSeconds = video.currentTime;
+      this.hlsStartSeconds.set(video.currentTime);
     }
     const target = this.audioTracks().find((t) => t.audioIndex === audioIndex);
     if (target) {
@@ -417,11 +450,43 @@ export class CinemaPlayer {
     this.userStateService.updatePreferences({ subtitleBackground });
   }
 
+  protected setSubtitlePosition(subtitlePosition: SubtitlePosition): void {
+    this.userStateService.updatePreferences({ subtitlePosition });
+  }
+
+  protected adjustSubtitleOffset(deltaMs: number): void {
+    const next = clampSubtitleOffset(this.subtitleOffsetMs() + deltaMs);
+    this.subtitleOffsetMs.set(next);
+    this.flashSubtitleStatus(`Legenda: ${formatSubtitleOffset(next)}`);
+    this.persistCurrentProgress(true);
+  }
+
+  protected resetSubtitleOffset(): void {
+    this.subtitleOffsetMs.set(0);
+    this.flashSubtitleStatus(`Legenda: ${formatSubtitleOffset(0)}`);
+    this.persistCurrentProgress(true);
+  }
+
+  protected onTrackLoaded(): void {
+    const video = this.videoPlayer()?.nativeElement;
+    if (!video?.textTracks) {
+      return;
+    }
+    this.applyExclusiveSubtitleMode(video, this.selectedSubtitleId());
+    this.applyCueAdjustmentsToVideo(
+      video,
+      this.subtitleOffsetMs(),
+      this.preferences().subtitlePosition,
+      true,
+    );
+  }
+
   protected restartFromBeginning(): void {
     const video = this.videoPlayer()?.nativeElement;
     if (video) {
       video.currentTime = 0;
     }
+    this.activeResumeTargetSeconds = null;
     this.lastSavedProgressKey = null;
     this.userStateService.clearProgress(this.media().id);
     this.settingsOpen.set(false);
@@ -430,6 +495,7 @@ export class CinemaPlayer {
   }
 
   protected toggleFullscreen(): void {
+    this.settingsOpen.set(false);
     this.revealControls();
     const doc = document as WebkitDocument;
     const activeFullscreen = doc.fullscreenElement ?? doc.webkitFullscreenElement;
@@ -443,7 +509,15 @@ export class CinemaPlayer {
     const video = this.videoPlayer()?.nativeElement as WebkitVideoElement | undefined;
 
     if (container?.requestFullscreen) {
-      void Promise.resolve(container.requestFullscreen()).catch(() => undefined);
+      void Promise.resolve(container.requestFullscreen()).catch(() => {
+        if (video?.requestFullscreen) {
+          void Promise.resolve(video.requestFullscreen()).catch(() => {
+            video.webkitEnterFullscreen?.();
+          });
+        } else {
+          video?.webkitEnterFullscreen?.();
+        }
+      });
     } else if (container?.webkitRequestFullscreen) {
       void Promise.resolve(container.webkitRequestFullscreen());
     } else if (video?.webkitEnterFullscreen) {
@@ -455,10 +529,54 @@ export class CinemaPlayer {
     if (this.controlsVisible()) {
       this.settingsOpen.set(false);
       this.clearHideTimer();
+      this.manualHideUntilMs = Date.now() + MANUAL_HIDE_COOLDOWN_MS;
+      this.lastPointerX = null;
+      this.lastPointerY = null;
       this.controlsVisible.set(false);
+      const active = document.activeElement as HTMLElement | null;
+      if (active && this.playerContainer()?.nativeElement.contains(active)) {
+        active.blur();
+      }
     } else {
+      this.manualHideUntilMs = 0;
       this.revealControls();
     }
+  }
+
+  protected onPointerMove(event: PointerEvent): void {
+    if (event.pointerType === 'touch') {
+      return;
+    }
+    const now = Date.now();
+    if (!this.controlsVisible()) {
+      if (now < this.manualHideUntilMs) {
+        this.lastPointerX = event.clientX;
+        this.lastPointerY = event.clientY;
+        return;
+      }
+      if (
+        this.lastPointerX !== null &&
+        this.lastPointerY !== null &&
+        Math.hypot(event.clientX - this.lastPointerX, event.clientY - this.lastPointerY) <
+          POINTER_REVEAL_THRESHOLD_PX
+      ) {
+        return;
+      }
+    }
+    this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
+    this.revealControls();
+  }
+
+  protected onContainerPointerDown(event: PointerEvent): void {
+    if (this.controlsVisible() || Date.now() < this.manualHideUntilMs) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('.overlay-bar, .settings-drawer')) {
+      return;
+    }
+    this.revealControls();
   }
 
   protected blockContextMenu(event: Event): void {
@@ -478,6 +596,7 @@ export class CinemaPlayer {
     this.persistCurrentProgress(true);
     this.clearHideTimer();
     this.clearSeekTimers();
+    this.clearSubtitleToastTimer();
     this.exitFullscreen();
     this.destroyHls();
     this.detachTextTracksListener();
@@ -492,8 +611,26 @@ export class CinemaPlayer {
     this.scheduleAutoHide();
   }
 
+  protected onLoadedMetadata(): void {
+    const video = this.videoPlayer()?.nativeElement;
+    if (video?.textTracks) {
+      this.applyExclusiveSubtitleMode(video, this.selectedSubtitleId());
+    }
+  }
+
   protected onCanPlay(): void {
-    this.statusMessage.set(null);
+    const video = this.videoPlayer()?.nativeElement;
+    if (video?.textTracks) {
+      this.applyExclusiveSubtitleMode(video, this.selectedSubtitleId());
+    }
+    if (
+      this.activeResumeTargetSeconds === null ||
+      (video &&
+        Math.abs(video.currentTime - this.activeResumeTargetSeconds) <= RESUME_TOLERANCE_SECONDS)
+    ) {
+      this.activeResumeTargetSeconds = null;
+      this.statusMessage.set(null);
+    }
   }
 
   protected onPlay(): void {
@@ -544,19 +681,6 @@ export class CinemaPlayer {
       return;
     }
 
-    if (this.settingsOpen()) {
-      if (
-        event.key === 'ArrowUp' ||
-        event.key === 'ArrowDown' ||
-        event.key === 'ArrowLeft' ||
-        event.key === 'ArrowRight'
-      ) {
-        event.preventDefault();
-        this.moveFocusInsideDrawer(event.key);
-      }
-      return;
-    }
-
     if (event.key === 'a' || event.key === 'A' || isGreenKey(event)) {
       event.preventDefault();
       this.cycleAudioTrack();
@@ -572,6 +696,31 @@ export class CinemaPlayer {
     if (event.key === 'c' || event.key === 'C' || isYellowKey(event)) {
       event.preventDefault();
       this.cycleSubtitle();
+      return;
+    }
+
+    if (event.key === 'g' || event.key === 'G') {
+      event.preventDefault();
+      this.adjustSubtitleOffset(-SUBTITLE_OFFSET_STEP_MS);
+      return;
+    }
+
+    if (event.key === 'h' || event.key === 'H') {
+      event.preventDefault();
+      this.adjustSubtitleOffset(SUBTITLE_OFFSET_STEP_MS);
+      return;
+    }
+
+    if (this.settingsOpen()) {
+      if (
+        event.key === 'ArrowUp' ||
+        event.key === 'ArrowDown' ||
+        event.key === 'ArrowLeft' ||
+        event.key === 'ArrowRight'
+      ) {
+        event.preventDefault();
+        this.moveFocusInsideDrawer(event.key);
+      }
       return;
     }
 
@@ -609,6 +758,7 @@ export class CinemaPlayer {
   }
 
   private handleSeekKeyDown(video: HTMLVideoElement, direction: 1 | -1, isRepeat: boolean): void {
+    this.activeResumeTargetSeconds = null;
     const duration = this.resolveDurationSeconds(video);
     const maxTime = duration > 0 ? duration : Number.POSITIVE_INFINITY;
     const now = Date.now();
@@ -784,6 +934,15 @@ export class CinemaPlayer {
     if (!video || !Number.isFinite(video.currentTime) || video.currentTime < MIN_SAVE_SECONDS) {
       return;
     }
+    if (this.activeResumeTargetSeconds !== null) {
+      if (
+        Math.abs(video.currentTime - this.activeResumeTargetSeconds) <= RESUME_TOLERANCE_SECONDS
+      ) {
+        this.activeResumeTargetSeconds = null;
+      } else {
+        return;
+      }
+    }
     const now = Date.now();
     if (!force && now - this.lastProgressSavedMs < PROGRESS_SAVE_INTERVAL_MS) {
       return;
@@ -792,8 +951,9 @@ export class CinemaPlayer {
     const durationSeconds = Math.floor(this.resolveDurationSeconds(video));
     const audioIndex = this.selectedAudioIndex();
     const subtitleId = this.selectedSubtitleId();
+    const subtitleOffsetMs = this.subtitleOffsetMs();
     const mediaId = this.media().id;
-    const key = `${mediaId}:${positionSeconds}:${audioIndex ?? ''}:${subtitleId ?? ''}`;
+    const key = `${mediaId}:${positionSeconds}:${audioIndex ?? ''}:${subtitleId ?? ''}:${subtitleOffsetMs}`;
     if (key === this.lastSavedProgressKey) {
       return;
     }
@@ -805,6 +965,7 @@ export class CinemaPlayer {
       durationSeconds,
       audioIndex,
       subtitleId,
+      subtitleOffsetMs,
     });
   }
 
@@ -829,9 +990,34 @@ export class CinemaPlayer {
       this.hlsInstance = hls;
 
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        this.statusMessage.set(null);
+        if (video.textTracks) {
+          this.applyExclusiveSubtitleMode(video, this.selectedSubtitleId());
+        }
+        if (this.activeResumeTargetSeconds === null) {
+          this.statusMessage.set(null);
+        }
         if (typeof video.play === 'function') {
           void Promise.resolve(video.play()).catch(() => undefined);
+        }
+      });
+
+      hls.on(Hls.Events.LEVEL_UPDATED, (_event, data) => {
+        if (this.activeResumeTargetSeconds === null) {
+          return;
+        }
+        const target = this.activeResumeTargetSeconds;
+        const total = data?.details?.totalduration ?? 0;
+        const isEndList = data?.details?.live === false;
+        if (total >= target || isEndList) {
+          const clamped = total > 0 ? Math.min(target, Math.max(0, total - 1)) : target;
+          if (Math.abs(video.currentTime - clamped) > 12) {
+            video.currentTime = clamped;
+          }
+          this.activeResumeTargetSeconds = null;
+          this.statusMessage.set(null);
+          if (video.paused && typeof video.play === 'function') {
+            void Promise.resolve(video.play()).catch(() => undefined);
+          }
         }
       });
 
@@ -860,9 +1046,7 @@ export class CinemaPlayer {
       video.canPlayType('application/vnd.apple.mpegurl')
     ) {
       video.src = hlsUrl;
-      if (seekTarget !== null) {
-        video.currentTime = seekTarget;
-      }
+      this.applyDeferredSeek(video, seekTarget);
       return;
     }
 
@@ -873,8 +1057,81 @@ export class CinemaPlayer {
     this.destroyHls();
     this.statusMessage.set(null);
     video.src = this.directStreamUrl();
-    if (seekTarget !== null) {
+    this.applyDeferredSeek(video, seekTarget);
+  }
+
+  private applyDeferredSeek(video: HTMLVideoElement, seekTarget: number | null): void {
+    if (seekTarget === null || seekTarget <= 0) {
+      return;
+    }
+    const seek = (): void => {
       video.currentTime = seekTarget;
+      this.activeResumeTargetSeconds = null;
+      this.statusMessage.set(null);
+    };
+    if (video.readyState >= 1) {
+      seek();
+    } else if (typeof video.addEventListener === 'function') {
+      video.addEventListener('loadedmetadata', seek, { once: true });
+    }
+  }
+
+  private applyExclusiveSubtitleMode(video: HTMLVideoElement, activeId: string | null): void {
+    if (!video.textTracks) {
+      return;
+    }
+    const tracks = this.selectableSubtitles();
+    const activeIndex = activeId ? tracks.findIndex((t) => t.id === activeId) : -1;
+    this.isApplyingTrackMode = true;
+    try {
+      for (let i = 0; i < video.textTracks.length; i++) {
+        const desiredMode: TextTrackMode = i === activeIndex ? 'showing' : 'disabled';
+        if (video.textTracks[i].mode !== desiredMode) {
+          video.textTracks[i].mode = desiredMode;
+        }
+      }
+    } finally {
+      this.isApplyingTrackMode = false;
+    }
+  }
+
+  private applyCueAdjustmentsToVideo(
+    video: HTMLVideoElement,
+    offsetMs: number,
+    position: SubtitlePosition,
+    forceRepaint: boolean,
+  ): void {
+    if (!video.textTracks) {
+      return;
+    }
+    this.isApplyingTrackMode = true;
+    try {
+      for (const track of Array.from(video.textTracks)) {
+        const count = applyCueAdjustments(track, offsetMs, position);
+        if (forceRepaint && count > 0 && track.mode === 'showing') {
+          track.mode = 'hidden';
+          track.mode = 'showing';
+        }
+      }
+    } finally {
+      this.isApplyingTrackMode = false;
+    }
+  }
+
+  private flashSubtitleStatus(message: string): void {
+    this.statusMessage.set(message);
+    this.clearSubtitleToastTimer();
+    this.subtitleToastTimer = setTimeout(() => {
+      if (this.statusMessage() === message) {
+        this.statusMessage.set(null);
+      }
+    }, 1800);
+  }
+
+  private clearSubtitleToastTimer(): void {
+    if (this.subtitleToastTimer !== null) {
+      clearTimeout(this.subtitleToastTimer);
+      this.subtitleToastTimer = null;
     }
   }
 

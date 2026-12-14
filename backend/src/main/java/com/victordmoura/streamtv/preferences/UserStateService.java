@@ -115,6 +115,12 @@ public class UserStateService {
 		String cleanSubtitle = (request.subtitleId() == null || request.subtitleId().isBlank())
 				? null
 				: request.subtitleId().trim();
+		int rawOffset = request.subtitleOffsetMs() == null ? 0 : request.subtitleOffsetMs();
+		int safeOffset = Math.clamp(
+				rawOffset,
+				-UpdateProgressRequest.MAX_SUBTITLE_OFFSET_MS,
+				UpdateProgressRequest.MAX_SUBTITLE_OFFSET_MS
+		);
 
 		PlaybackProgress entry = new PlaybackProgress(
 				mediaId,
@@ -122,6 +128,7 @@ public class UserStateService {
 				safeDuration,
 				request.audioIndex(),
 				cleanSubtitle,
+				safeOffset,
 				completed,
 				clock.instant()
 		);

@@ -34,7 +34,9 @@ public class HlsSessionService {
 
 	private static final Logger log = LoggerFactory.getLogger(HlsSessionService.class);
 	private static final Pattern SAFE_SEGMENT_PATTERN = Pattern.compile("^seg_(\\d{5})\\.ts$");
+	private static final Pattern EXTINF_DURATION_PATTERN = Pattern.compile("#EXTINF:([0-9]+(?:\\.[0-9]+)?)");
 	private static final long POLL_INTERVAL_MS = 120L;
+	private static final long MAX_RESUME_WAIT_SECONDS = 8L;
 	private static final int SEEK_LOOKAHEAD_SEGMENTS = 6;
 	private static final String VOD_INTERNAL_PLAYLIST = "ffmpeg.m3u8";
 
@@ -55,12 +57,24 @@ public class HlsSessionService {
 	}
 
 	public Resource resolvePlaylist(MediaAsset asset, MediaProbeInfo probeInfo, int audioIndex) {
+		return resolvePlaylist(asset, probeInfo, audioIndex, 0.0);
+	}
+
+	public Resource resolvePlaylist(
+			MediaAsset asset,
+			MediaProbeInfo probeInfo,
+			int audioIndex,
+			double startSeconds
+	) {
 		validateAudioIndex(probeInfo, audioIndex);
+		double targetSeconds = Double.isFinite(startSeconds) && startSeconds > 0.0 ? startSeconds : 0.0;
 		SessionKey key = sessionKey(asset, audioIndex);
 		Path sessionDir = resolveSessionDir(key);
 
 		if (useSyntheticVod(probeInfo)) {
-			return resolveSyntheticVodPlaylist(key, asset, probeInfo, audioIndex, sessionDir);
+			return resolveSyntheticVodPlaylist(
+					key, asset, probeInfo, audioIndex, sessionDir, targetSeconds
+			);
 		}
 
 		Path playlistPath = sessionDir.resolve("index.m3u8");
@@ -69,7 +83,7 @@ public class HlsSessionService {
 			ManagedSession existing = sessions.get(key);
 			if (existing != null) {
 				existing.touch();
-				if (isPlaylistReady(playlistPath)) {
+				if (isPlaylistReady(playlistPath, targetSeconds)) {
 					return new FileSystemResource(playlistPath);
 				}
 			}
@@ -88,7 +102,7 @@ public class HlsSessionService {
 			}
 		}
 
-		waitForPlaylist(key, playlistPath);
+		waitForPlaylist(key, playlistPath, targetSeconds);
 		return new FileSystemResource(playlistPath);
 	}
 
@@ -195,9 +209,15 @@ public class HlsSessionService {
 			MediaAsset asset,
 			MediaProbeInfo probeInfo,
 			int audioIndex,
-			Path sessionDir
+			Path sessionDir,
+			double targetSeconds
 	) {
-		Path firstSegment = sessionDir.resolve(segmentFileName(0));
+		int segmentSeconds = properties.hlsSegmentSeconds();
+		int totalSegments = computeSegmentCount(probeInfo.durationSeconds(), segmentSeconds);
+		int targetSegment = targetSeconds > 0.0
+				? Math.min(totalSegments - 1, (int) Math.floor(targetSeconds / segmentSeconds))
+				: 0;
+		Path warmupSegment = sessionDir.resolve(segmentFileName(targetSegment));
 		boolean needWarmup = false;
 
 		Object lock = locks.computeIfAbsent(key, ignored -> new Object());
@@ -207,14 +227,22 @@ public class HlsSessionService {
 			if (existing != null) {
 				existing.touch();
 			}
-			if (!isReadySegmentFile(firstSegment) && (existing == null || !existing.isRunning())) {
+			boolean covered = existing != null
+					&& existing.isRunning()
+					&& targetSegment >= existing.startSegment()
+					&& targetSegment <= findFrontierSegment(sessionDir, existing.startSegment())
+							+ SEEK_LOOKAHEAD_SEGMENTS;
+			if (!isReadySegmentFile(warmupSegment) && !covered) {
+				if (existing != null) {
+					existing.stop();
+				}
 				startFfmpegSession(
 						key,
 						asset,
 						probeInfo,
 						audioIndex,
 						sessionDir,
-						0,
+						targetSegment,
 						VOD_INTERNAL_PLAYLIST,
 						false
 				);
@@ -223,11 +251,11 @@ public class HlsSessionService {
 		}
 
 		if (needWarmup) {
-			waitForSegmentFile(key, firstSegment, segmentFileName(0));
+			waitForSegmentFile(key, warmupSegment, segmentFileName(targetSegment));
 		}
 
 		String manifest = buildSyntheticVodPlaylist(
-				probeInfo.durationSeconds(), properties.hlsSegmentSeconds()
+				probeInfo.durationSeconds(), segmentSeconds
 		);
 		return new ByteArrayResource(manifest.getBytes(StandardCharsets.UTF_8));
 	}
@@ -417,22 +445,34 @@ public class HlsSessionService {
 		}
 	}
 
-	private void waitForPlaylist(SessionKey key, Path playlistPath) {
-		long deadline = System.nanoTime()
-				+ Duration.ofSeconds(properties.hlsStartupTimeoutSeconds()).toNanos();
+	private void waitForPlaylist(SessionKey key, Path playlistPath, double targetSeconds) {
+		long now = System.nanoTime();
+		long deadline = now + Duration.ofSeconds(properties.hlsStartupTimeoutSeconds()).toNanos();
+		long resumeWaitLimit = now + Duration.ofSeconds(
+				Math.min(properties.hlsStartupTimeoutSeconds(), MAX_RESUME_WAIT_SECONDS)
+		).toNanos();
 
 		while (System.nanoTime() < deadline) {
-			if (isPlaylistReady(playlistPath)) {
+			if (isPlaylistReady(playlistPath, targetSeconds)) {
+				return;
+			}
+			if (targetSeconds > 0.0
+					&& System.nanoTime() >= resumeWaitLimit
+					&& isPlaylistReady(playlistPath, 0.0)) {
 				return;
 			}
 			ManagedSession session = sessions.get(key);
 			if (session != null && !session.isRunning()) {
-				if (isPlaylistReady(playlistPath)) {
+				if (isPlaylistReady(playlistPath, 0.0)) {
 					return;
 				}
 				throw new HlsUnavailableException("FFmpeg exited before generating HLS playlist");
 			}
 			sleepPoll();
+		}
+
+		if (isPlaylistReady(playlistPath, 0.0)) {
+			return;
 		}
 
 		ManagedSession session = sessions.get(key);
@@ -496,17 +536,32 @@ public class HlsSessionService {
 		}
 	}
 
-	private boolean isPlaylistReady(Path playlistPath) {
+	private boolean isPlaylistReady(Path playlistPath, double targetSeconds) {
 		try {
 			if (!Files.isRegularFile(playlistPath) || Files.size(playlistPath) == 0) {
 				return false;
 			}
 			String content = Files.readString(playlistPath);
-			return content.contains("#EXTINF:");
+			if (!content.contains("#EXTINF:")) {
+				return false;
+			}
+			if (targetSeconds <= 0.0 || content.contains("#EXT-X-ENDLIST")) {
+				return true;
+			}
+			return playlistDurationSeconds(content) >= targetSeconds;
 		}
 		catch (IOException ex) {
 			return false;
 		}
+	}
+
+	static double playlistDurationSeconds(String playlistContent) {
+		Matcher matcher = EXTINF_DURATION_PATTERN.matcher(playlistContent);
+		double total = 0.0;
+		while (matcher.find()) {
+			total += Double.parseDouble(matcher.group(1));
+		}
+		return total;
 	}
 
 	private boolean isCompletedPlaylistOnDisk(Path playlistPath) {

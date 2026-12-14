@@ -54,7 +54,8 @@ class UserStateControllerIntegrationTest {
 				  "subtitleSize": "xlarge",
 				  "subtitleBackground": "dark",
 				  "preferredAudioLanguage": "por",
-				  "preferredSubtitleLanguage": "pt-br"
+				  "preferredSubtitleLanguage": "pt-br",
+				  "subtitlePosition": "top"
 				}
 				""";
 		mockMvc.perform(put("/api/preferences")
@@ -63,6 +64,7 @@ class UserStateControllerIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.subtitleColor").value("yellow"))
 				.andExpect(jsonPath("$.subtitleSize").value("xlarge"))
+				.andExpect(jsonPath("$.subtitlePosition").value("top"))
 				.andExpect(jsonPath("$.preferredSubtitleLanguage").value("pt-br"));
 
 		String invalidPrefs = """
@@ -84,7 +86,8 @@ class UserStateControllerIntegrationTest {
 				  "positionSeconds": 640.5,
 				  "durationSeconds": 3600.0,
 				  "audioIndex": 1,
-				  "subtitleId": "ext-0"
+				  "subtitleId": "ext-0",
+				  "subtitleOffsetMs": 2500
 				}
 				""";
 		mockMvc.perform(put("/api/progress/sample-1")
@@ -92,7 +95,20 @@ class UserStateControllerIntegrationTest {
 						.content(progressJson))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.mediaId").value("sample-1"))
+				.andExpect(jsonPath("$.subtitleOffsetMs").value(2500))
 				.andExpect(jsonPath("$.completed").value(false));
+
+		String outOfRangeOffset = """
+				{
+				  "positionSeconds": 10.0,
+				  "durationSeconds": 3600.0,
+				  "subtitleOffsetMs": 999999
+				}
+				""";
+		mockMvc.perform(put("/api/progress/sample-1")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(outOfRangeOffset))
+				.andExpect(status().isBadRequest());
 
 		mockMvc.perform(get("/api/progress"))
 				.andExpect(status().isOk())

@@ -30,12 +30,12 @@
 
         <div class="preview-vignette" aria-hidden="true"></div>
 
-        <div class="preview-caption-box" aria-label="Exemplo ao vivo da legenda">
+        <div [class]="captionBoxClass()" aria-label="Exemplo ao vivo da legenda">
           <span [class]="subtitleSampleClass()">
             A noite cai sobre a cidade enquanto a jornada começa.
           </span>
           <span [class]="subtitleSampleClass()">
-            — Ajuste cor, tamanho e fundo em tempo real.
+            — Ajuste cor, tamanho, fundo e posição em tempo real.
           </span>
         </div>
       </div>
@@ -60,7 +60,7 @@
 
       <p class="preview-tip">
         Dica: durante qualquer filme, pressione <strong>S</strong> ou clique em
-        <strong>⚙ Ajustes</strong> para alterar o estilo da legenda sobre a cena real.
+        <strong>⚙ Ajustes</strong> para alterar estilo, posição e sincronia da legenda ao vivo.
       </p>
     </div>
 
@@ -119,6 +119,24 @@
               [attr.aria-pressed]="preferences().subtitleBackground === opt.value"
               data-tv-focusable="true"
               (click)="setSubtitleBackground(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="control-group">
+        <h3>Posição na tela</h3>
+        <div class="choice-grid" role="group" aria-label="Posição da legenda na tela">
+          @for (opt of positionOptions; track opt.value) {
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="preferences().subtitlePosition === opt.value"
+              [attr.aria-pressed]="preferences().subtitlePosition === opt.value"
+              data-tv-focusable="true"
+              (click)="setSubtitlePosition(opt.value)"
             >
               {{ opt.label }}
             </button>

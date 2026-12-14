@@ -3,6 +3,7 @@ export type SubtitleSize = 'small' | 'medium' | 'large' | 'xlarge';
 export type SubtitleBackground = 'none' | 'soft' | 'dark' | 'opaque';
 export type PreferredAudioLanguage = 'auto' | 'por' | 'eng' | 'jpn' | 'spa';
 export type PreferredSubtitleLanguage = 'auto' | 'off' | 'pt-br' | 'por' | 'eng' | 'spa';
+export type SubtitlePosition = 'bottom' | 'raised' | 'middle' | 'top';
 
 export interface UserPreferences {
   subtitleColor: SubtitleColor;
@@ -10,6 +11,7 @@ export interface UserPreferences {
   subtitleBackground: SubtitleBackground;
   preferredAudioLanguage: PreferredAudioLanguage;
   preferredSubtitleLanguage: PreferredSubtitleLanguage;
+  subtitlePosition: SubtitlePosition;
 }
 
 export interface PlaybackProgress {
@@ -18,6 +20,7 @@ export interface PlaybackProgress {
   durationSeconds: number;
   audioIndex: number | null;
   subtitleId: string | null;
+  subtitleOffsetMs?: number;
   completed: boolean;
   updatedAt: string;
 }
@@ -27,6 +30,7 @@ export interface UpdateProgressRequest {
   durationSeconds: number;
   audioIndex: number | null;
   subtitleId: string | null;
+  subtitleOffsetMs?: number;
 }
 
 export interface PreferenceOption<T extends string> {
@@ -41,7 +45,44 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   subtitleBackground: 'dark',
   preferredAudioLanguage: 'auto',
   preferredSubtitleLanguage: 'auto',
+  subtitlePosition: 'bottom',
 };
+
+export const SUBTITLE_POSITION_OPTIONS: PreferenceOption<SubtitlePosition>[] = [
+  { value: 'bottom', label: 'Rodapé' },
+  { value: 'raised', label: 'Elevada' },
+  { value: 'middle', label: 'Centro' },
+  { value: 'top', label: 'Topo' },
+];
+
+/** Vertical cue line (percent from top) for each position; null keeps the native bottom placement. */
+export const SUBTITLE_POSITION_LINE: Record<SubtitlePosition, number | null> = {
+  bottom: null,
+  raised: 72,
+  middle: 48,
+  top: 6,
+};
+
+export const SUBTITLE_OFFSET_STEP_MS = 250;
+export const SUBTITLE_OFFSET_LIMIT_MS = 30_000;
+
+export function clampSubtitleOffset(offsetMs: number): number {
+  if (!Number.isFinite(offsetMs)) {
+    return 0;
+  }
+  return Math.max(
+    -SUBTITLE_OFFSET_LIMIT_MS,
+    Math.min(SUBTITLE_OFFSET_LIMIT_MS, Math.round(offsetMs)),
+  );
+}
+
+export function formatSubtitleOffset(offsetMs: number): string {
+  if (offsetMs === 0) {
+    return 'Sincronizada (0,0s)';
+  }
+  const seconds = (Math.abs(offsetMs) / 1000).toFixed(2).replace(/0$/, '').replace('.', ',');
+  return offsetMs > 0 ? `+${seconds}s (atrasada)` : `-${seconds}s (adiantada)`;
+}
 
 export const SUBTITLE_COLOR_OPTIONS: PreferenceOption<SubtitleColor>[] = [
   { value: 'white', label: 'Branco', swatch: '#ffffff' },

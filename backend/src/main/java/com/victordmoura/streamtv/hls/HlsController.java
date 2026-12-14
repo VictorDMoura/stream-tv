@@ -14,6 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -40,11 +41,12 @@ public class HlsController {
 	@GetMapping("/{audioIndex}/index.m3u8")
 	public ResponseEntity<Resource> getPlaylist(
 			@PathVariable String id,
-			@PathVariable int audioIndex
+			@PathVariable int audioIndex,
+			@RequestParam(name = "startSeconds", defaultValue = "0") double startSeconds
 	) {
 		MediaAsset asset = catalogService.resolveAsset(id);
 		MediaProbeInfo probeInfo = probeService.probe(asset);
-		Resource playlist = hlsSessionService.resolvePlaylist(asset, probeInfo, audioIndex);
+		Resource playlist = hlsSessionService.resolvePlaylist(asset, probeInfo, audioIndex, startSeconds);
 		return ResponseEntity.ok()
 				.cacheControl(CacheControl.noCache())
 				.header(HttpHeaders.CONTENT_DISPOSITION, "inline")

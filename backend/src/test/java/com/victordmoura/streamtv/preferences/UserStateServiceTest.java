@@ -25,9 +25,11 @@ class UserStateServiceTest {
 		UserStateService firstInstance = new UserStateService(props, mapper, fixedClock);
 		assertThat(firstInstance.getPreferences()).isEqualTo(UserPreferences.defaults());
 
-		UserPreferences custom = new UserPreferences("yellow", "large", "opaque", "eng", "pt-br");
+		UserPreferences custom = new UserPreferences("yellow", "large", "opaque", "eng", "pt-br", "raised");
 		firstInstance.updatePreferences(custom);
-		firstInstance.updateProgress("movie-1", new UpdateProgressRequest(1250.0, 5000.0, 1, "ext-0"));
+		firstInstance.updateProgress(
+				"movie-1", new UpdateProgressRequest(1250.0, 5000.0, 1, "ext-0", -1500)
+		);
 		firstInstance.updateProgress("movie-2", new UpdateProgressRequest(4900.0, 5000.0, 0, null));
 
 		// Reload in a brand-new instance simulating server restart
@@ -39,12 +41,54 @@ class UserStateServiceTest {
 		assertThat(inProgress.completed()).isFalse();
 		assertThat(inProgress.audioIndex()).isEqualTo(1);
 		assertThat(inProgress.subtitleId()).isEqualTo("ext-0");
+		assertThat(inProgress.subtitleOffsetMs()).isEqualTo(-1500);
+		assertThat(reloaded.getPreferences().subtitlePosition()).isEqualTo("raised");
 
 		PlaybackProgress finished = reloaded.getProgress("movie-2").orElseThrow();
 		assertThat(finished.completed()).isTrue();
+		assertThat(finished.subtitleOffsetMs()).isZero();
 
 		reloaded.clearProgress("movie-1");
 		assertThat(reloaded.getProgress("movie-1")).isEmpty();
+	}
+
+	@Test
+	void loadsLegacyStateFileWithoutSubtitleFields(@TempDir Path dataDir) throws Exception {
+		String legacyJson = """
+				{
+				  "preferences": {
+				    "subtitleColor": "yellow",
+				    "subtitleSize": "medium",
+				    "subtitleBackground": "dark",
+				    "preferredAudioLanguage": "auto",
+				    "preferredSubtitleLanguage": "auto"
+				  },
+				  "progress": {
+				    "movie-9": {
+				      "mediaId": "movie-9",
+				      "positionSeconds": 2054.0,
+				      "durationSeconds": 10473.0,
+				      "audioIndex": 0,
+				      "subtitleId": "ext-1",
+				      "completed": false,
+				      "updatedAt": "2026-12-12T17:23:05Z"
+				    }
+				  }
+				}
+				""";
+		Files.writeString(dataDir.resolve("user-state.json"), legacyJson, StandardCharsets.UTF_8);
+
+		UserStateService service = new UserStateService(
+				new UserStateProperties(dataDir.toString()),
+				JsonMapper.builder().build(),
+				Clock.systemUTC()
+		);
+
+		assertThat(service.getPreferences().subtitleColor()).isEqualTo("yellow");
+		assertThat(service.getPreferences().subtitlePosition()).isEqualTo("bottom");
+		PlaybackProgress legacy = service.getProgress("movie-9").orElseThrow();
+		assertThat(legacy.positionSeconds()).isEqualTo(2054.0);
+		assertThat(legacy.subtitleOffsetMs()).isZero();
 	}
 
 	@Test

@@ -2,7 +2,8 @@
   #playerContainer
   class="cinema-root"
   aria-label="Player de vídeo em modo cinema"
-  (pointermove)="revealControls()"
+  (pointermove)="onPointerMove($event)"
+  (pointerdown)="onContainerPointerDown($event)"
   (contextmenu)="blockContextMenu($event)"
 >
   <video
@@ -15,6 +16,7 @@
     disableRemotePlayback
     autoplay
     playsinline
+    (loadedmetadata)="onLoadedMetadata()"
     (canplay)="onCanPlay()"
     (play)="onPlay()"
     (pause)="onPause()"
@@ -27,6 +29,7 @@
         [src]="subtitleUrl(track.id)"
         [srclang]="track.language || 'und'"
         [label]="track.label"
+        (load)="onTrackLoaded()"
       />
     }
   </video>
@@ -225,6 +228,23 @@
         </div>
       </div>
 
+      <div class="drawer-group">
+        <h3>Posição na tela</h3>
+        <div class="choice-grid">
+          @for (opt of positionOptions; track opt.value) {
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="preferences().subtitlePosition === opt.value"
+              data-tv-focusable="true"
+              (click)="setSubtitlePosition(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          }
+        </div>
+      </div>
+
       @if (audioTracks().length > 1) {
         <div class="drawer-group">
           <h3>Áudio</h3>
@@ -269,6 +289,57 @@
               </button>
             }
           </div>
+        </div>
+
+        <div class="drawer-group">
+          <div class="drawer-sync-head">
+            <h3>Sincronia da legenda</h3>
+            <span class="sync-value">{{ subtitleOffsetLabel() }}</span>
+          </div>
+          <div class="choice-grid">
+            <button
+              type="button"
+              class="choice-pill"
+              data-tv-focusable="true"
+              (click)="adjustSubtitleOffset(-1000)"
+            >
+              -1s
+            </button>
+            <button
+              type="button"
+              class="choice-pill"
+              data-tv-focusable="true"
+              (click)="adjustSubtitleOffset(-250)"
+            >
+              -0,25s
+            </button>
+            <button
+              type="button"
+              class="choice-pill"
+              [class.is-selected]="subtitleOffsetMs() === 0"
+              data-tv-focusable="true"
+              (click)="resetSubtitleOffset()"
+            >
+              0s
+            </button>
+            <button
+              type="button"
+              class="choice-pill"
+              data-tv-focusable="true"
+              (click)="adjustSubtitleOffset(250)"
+            >
+              +0,25s
+            </button>
+            <button
+              type="button"
+              class="choice-pill"
+              data-tv-focusable="true"
+              (click)="adjustSubtitleOffset(1000)"
+            >
+              +1s
+            </button>
+          </div>
+          <p class="sync-hint">Adianta (−) ou atrasa (+) a legenda · atalhos G / H</p>
         </div>
       }
 

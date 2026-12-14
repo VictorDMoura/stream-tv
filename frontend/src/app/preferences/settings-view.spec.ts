@@ -78,6 +78,20 @@ describe('SettingsView', () => {
     const sampleLine = root.querySelector('.subtitle-sample-line');
     expect(sampleLine?.classList.contains('cue-color-yellow')).toBe(true);
     expect(root.querySelector('.save-badge')?.textContent).toContain('Preferências salvas');
+
+    const topBtn = Array.from(root.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Topo',
+    );
+    topBtn?.click();
+    fixture.detectChanges();
+
+    const posReq = httpMock.expectOne('/api/preferences');
+    expect(posReq.request.body.subtitlePosition).toBe('top');
+    posReq.flush(posReq.request.body);
+    fixture.detectChanges();
+    expect(root.querySelector('.preview-caption-box')?.classList.contains('preview-pos-top')).toBe(
+      true,
+    );
   });
 
   it('falls back cleanly when preview frame image fails to load', () => {

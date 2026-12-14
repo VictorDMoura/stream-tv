@@ -10,9 +10,11 @@ import {
   SUBTITLE_BG_OPTIONS,
   SUBTITLE_COLOR_OPTIONS,
   SUBTITLE_LANGUAGE_OPTIONS,
+  SUBTITLE_POSITION_OPTIONS,
   SUBTITLE_SIZE_OPTIONS,
   SubtitleBackground,
   SubtitleColor,
+  SubtitlePosition,
   SubtitleSize,
 } from './user-preferences.models';
 import { UserStateService } from './user-state.service';
@@ -32,6 +34,7 @@ export class SettingsView {
   protected readonly colorOptions = SUBTITLE_COLOR_OPTIONS;
   protected readonly sizeOptions = SUBTITLE_SIZE_OPTIONS;
   protected readonly bgOptions = SUBTITLE_BG_OPTIONS;
+  protected readonly positionOptions = SUBTITLE_POSITION_OPTIONS;
   protected readonly audioOptions = AUDIO_LANGUAGE_OPTIONS;
   protected readonly subtitleLangOptions = SUBTITLE_LANGUAGE_OPTIONS;
 
@@ -71,6 +74,10 @@ export class SettingsView {
     ].join(' ');
   });
 
+  protected readonly captionBoxClass = computed(
+    () => `preview-caption-box preview-pos-${this.preferences().subtitlePosition}`,
+  );
+
   protected readonly saveStatusLabel = computed(() => {
     switch (this.saveStatus()) {
       case 'saving':
@@ -94,6 +101,10 @@ export class SettingsView {
 
   protected setSubtitleBackground(subtitleBackground: SubtitleBackground): void {
     this.userStateService.updatePreferences({ subtitleBackground });
+  }
+
+  protected setSubtitlePosition(subtitlePosition: SubtitlePosition): void {
+    this.userStateService.updatePreferences({ subtitlePosition });
   }
 
   protected setPreferredAudio(preferredAudioLanguage: PreferredAudioLanguage): void {

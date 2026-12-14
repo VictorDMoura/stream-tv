@@ -74,6 +74,7 @@ export class UserStateService {
       durationSeconds: request.durationSeconds,
       audioIndex: request.audioIndex,
       subtitleId: request.subtitleId,
+      subtitleOffsetMs: request.subtitleOffsetMs ?? 0,
       completed,
       updatedAt: new Date().toISOString(),
     };

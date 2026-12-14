@@ -9,7 +9,8 @@ public record UserPreferences(
 		@Pattern(regexp = "^(small|medium|large|xlarge)$") String subtitleSize,
 		@Pattern(regexp = "^(none|soft|dark|opaque)$") String subtitleBackground,
 		@Pattern(regexp = "^(auto|por|eng|jpn|spa)$") String preferredAudioLanguage,
-		@Pattern(regexp = "^(auto|off|pt-br|por|eng|spa)$") String preferredSubtitleLanguage
+		@Pattern(regexp = "^(auto|off|pt-br|por|eng|spa)$") String preferredSubtitleLanguage,
+		@Pattern(regexp = "^(bottom|raised|middle|top)$") String subtitlePosition
 ) {
 
 	public UserPreferences {
@@ -18,10 +19,11 @@ public record UserPreferences(
 		subtitleBackground = normalize(subtitleBackground, "dark");
 		preferredAudioLanguage = normalize(preferredAudioLanguage, "auto");
 		preferredSubtitleLanguage = normalize(preferredSubtitleLanguage, "auto");
+		subtitlePosition = normalize(subtitlePosition, "bottom");
 	}
 
 	public static UserPreferences defaults() {
-		return new UserPreferences("white", "medium", "dark", "auto", "auto");
+		return new UserPreferences("white", "medium", "dark", "auto", "auto", "bottom");
 	}
 
 	private static String normalize(String value, String fallback) {
