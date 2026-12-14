@@ -249,9 +249,20 @@ function Render-Snapshot {
         $deltaRetrans = [math]::Max(0L, $curNet.TcpRetrans - $script:prevNet.TcpRetrans)
         $deltaSent = [math]::Max(0L, $curNet.TcpSent - $script:prevNet.TcpSent)
         $lossPct = if ($deltaSent -gt 0) { ($deltaRetrans / [double]$deltaSent) * 100.0 } else { 0.0 }
-        $healthTag = if ($lossPct -ge 2.0 -or $deltaRetrans -ge 20) { 'PERDA ALTA' } elseif ($lossPct -ge 0.5 -or $deltaRetrans -ge 5) { 'ATENCAO' } else { 'ESTAVEL' }
+        $hasMeaningfulSample = ($deltaSent -ge 200)
+        $healthTag = if ($deltaRetrans -ge 20 -or ($hasMeaningfulSample -and $lossPct -ge 2.0)) {
+          'PERDA ALTA'
+        } elseif ($deltaRetrans -ge 8 -or ($hasMeaningfulSample -and $lossPct -ge 0.5)) {
+          'ATENCAO'
+        } else {
+          'ESTAVEL'
+        }
         $retransColor = if ($healthTag -eq 'PERDA ALTA') { 'Red' } elseif ($healthTag -eq 'ATENCAO') { 'Yellow' } else { 'Green' }
-        $retransText = ('+{0} segs ({1:N2}%) [{2}]' -f $deltaRetrans, $lossPct, $healthTag)
+        if (-not $hasMeaningfulSample -and $deltaRetrans -gt 0 -and $healthTag -eq 'ESTAVEL') {
+          $retransText = ('+{0} segs (baixo traf.) [{1}]' -f $deltaRetrans, $healthTag)
+        } else {
+          $retransText = ('+{0} segs ({1:N2}%) [{2}]' -f $deltaRetrans, $lossPct, $healthTag)
+        }
       } else {
         $retransText = 'n/d (contador TCP indisponivel)'
       }

@@ -6,6 +6,11 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.victordmoura.streamtv.config.FfmpegProperties;
@@ -250,6 +255,135 @@ class HlsSessionServiceTest {
 		);
 		Resource remuxPlaylist = service.resolvePlaylist(asset, h264Movie, 0, 12.0);
 		assertThat(remuxPlaylist.getContentAsString(StandardCharsets.UTF_8)).contains("seg_00001.ts");
+	}
+
+	@Test
+	void abortsSupersededSeekImmediatelyInsteadOfTimingOut(@TempDir Path tempDir) throws Exception {
+		FfmpegProperties props = new FfmpegProperties(
+				"ffmpeg", "ffprobe", tempDir.toString(), 15, 60, 4, 15, 30
+		);
+		CountDownLatch firstStarted = new CountDownLatch(1);
+		List<AtomicBoolean> stoppedFlags = new ArrayList<>();
+
+		HlsProcessLauncher fakeLauncher = command -> {
+			Path playlistPath = Path.of(command.getLast());
+			Path sessionDir = playlistPath.getParent();
+			int startNumIdx = command.indexOf("-start_number");
+			int startSegment = startNumIdx >= 0 ? Integer.parseInt(command.get(startNumIdx + 1)) : 0;
+			AtomicBoolean stopped = new AtomicBoolean(false);
+			stoppedFlags.add(stopped);
+			if (startSegment == 60) {
+				firstStarted.countDown();
+			}
+			else if (startSegment == 83) {
+				Files.write(sessionDir.resolve("seg_00083.ts"), new byte[] {83, 1, 2});
+			}
+			return new HlsProcessLauncher.HlsProcessHandle() {
+				@Override
+				public boolean isAlive() {
+					return !stopped.get();
+				}
+
+				@Override
+				public int exitCodeOrMinusOne() {
+					return stopped.get() ? 0 : -1;
+				}
+
+				@Override
+				public void stop() {
+					stopped.set(true);
+				}
+			};
+		};
+
+		HlsSessionService service = new HlsSessionService(props, new HlsCommandBuilder(props), fakeLauncher);
+		MediaAsset asset = sampleAsset(tempDir);
+		MediaProbeInfo hevcMovie = new MediaProbeInfo(
+				5600.0, 3840, 2160, "hevc", "yuv420p10le",
+				List.of(new AudioTrack(1, 0, "eac3", "por", null, 6, true)),
+				List.of()
+		);
+
+		try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+			long startedAt = System.nanoTime();
+			Future<?> firstSeek = pool.submit(
+					() -> service.resolveSegment(asset, hevcMovie, 0, "seg_00060.ts")
+			);
+
+			assertThat(firstStarted.await(3, TimeUnit.SECONDS)).isTrue();
+			Resource newSeek = service.resolveSegment(asset, hevcMovie, 0, "seg_00083.ts");
+			assertThat(newSeek.getContentAsByteArray()).containsExactly(83, 1, 2);
+
+			assertThatThrownBy(() -> firstSeek.get(3, TimeUnit.SECONDS))
+					.hasCauseInstanceOf(HlsSeekSupersededException.class);
+			long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+			assertThat(elapsedMs).isLessThan(3000L);
+			assertThat(stoppedFlags.getFirst().get()).isTrue();
+		}
+	}
+
+	@Test
+	void adoptsReplacementSessionWhenNewSeekStillCoversWaitedSegment(@TempDir Path tempDir) throws Exception {
+		FfmpegProperties props = new FfmpegProperties(
+				"ffmpeg", "ffprobe", tempDir.toString(), 15, 60, 4, 10, 30
+		);
+		CountDownLatch firstStarted = new CountDownLatch(1);
+		Path[] capturedDir = new Path[1];
+
+		HlsProcessLauncher fakeLauncher = command -> {
+			Path playlistPath = Path.of(command.getLast());
+			Path sessionDir = playlistPath.getParent();
+			capturedDir[0] = sessionDir;
+			int startNumIdx = command.indexOf("-start_number");
+			int startSegment = startNumIdx >= 0 ? Integer.parseInt(command.get(startNumIdx + 1)) : 0;
+			AtomicBoolean stopped = new AtomicBoolean(false);
+			if (startSegment == 85) {
+				firstStarted.countDown();
+			}
+			else if (startSegment == 83) {
+				Files.write(sessionDir.resolve("seg_00083.ts"), new byte[] {83});
+			}
+			return new HlsProcessLauncher.HlsProcessHandle() {
+				@Override
+				public boolean isAlive() {
+					return !stopped.get();
+				}
+
+				@Override
+				public int exitCodeOrMinusOne() {
+					return stopped.get() ? 0 : -1;
+				}
+
+				@Override
+				public void stop() {
+					stopped.set(true);
+				}
+			};
+		};
+
+		HlsSessionService service = new HlsSessionService(props, new HlsCommandBuilder(props), fakeLauncher);
+		MediaAsset asset = sampleAsset(tempDir);
+		MediaProbeInfo hevcMovie = new MediaProbeInfo(
+				5600.0, 3840, 2160, "hevc", "yuv420p10le",
+				List.of(new AudioTrack(1, 0, "eac3", "por", null, 6, true)),
+				List.of()
+		);
+
+		try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+			Future<Resource> seg85Future = pool.submit(
+					() -> service.resolveSegment(asset, hevcMovie, 0, "seg_00085.ts")
+			);
+			assertThat(firstStarted.await(3, TimeUnit.SECONDS)).isTrue();
+
+			Resource seg83 = service.resolveSegment(asset, hevcMovie, 0, "seg_00083.ts");
+			assertThat(seg83.getContentAsByteArray()).containsExactly(83);
+
+			Files.write(capturedDir[0].resolve("seg_00084.ts"), new byte[] {84});
+			Files.write(capturedDir[0].resolve("seg_00085.ts"), new byte[] {85, 9});
+
+			Resource seg85 = seg85Future.get(3, TimeUnit.SECONDS);
+			assertThat(seg85.getContentAsByteArray()).containsExactly(85, 9);
+		}
 	}
 
 	private MediaAsset sampleAsset(Path tempDir) {

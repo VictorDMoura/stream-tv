@@ -84,7 +84,10 @@ public class StreamTelemetryService {
 			globalThroughput.add(nowSec, bytes);
 		}
 
-		if (event.kind() == RequestKind.HLS_SEGMENT || event.kind() == RequestKind.DIRECT_STREAM) {
+		boolean supersededSeek = isSupersededHlsSeek(event);
+
+		if ((event.kind() == RequestKind.HLS_SEGMENT || event.kind() == RequestKind.DIRECT_STREAM)
+				&& !supersededSeek) {
 			latencySumMs.add(Math.max(0L, event.latencyMs()));
 			latencySampleCount.increment();
 		}
@@ -95,7 +98,7 @@ public class StreamTelemetryService {
 		if (event.statusCode() >= 500) {
 			http5xxCount.increment();
 		}
-		else if (event.statusCode() >= 400) {
+		else if (event.statusCode() >= 400 && !supersededSeek) {
 			http4xxCount.increment();
 		}
 
@@ -199,9 +202,15 @@ public class StreamTelemetryService {
 		else if (event.statusCode() >= 500) {
 			addEvent(now, "ERROR", clientIp, "HTTP " + event.statusCode() + " em '" + targetTitle + "'");
 		}
-		else if (event.statusCode() >= 400 && event.kind() != RequestKind.CATALOG) {
+		else if (event.statusCode() >= 400
+				&& event.kind() != RequestKind.CATALOG
+				&& !isSupersededHlsSeek(event)) {
 			addEvent(now, "WARN", clientIp, "HTTP " + event.statusCode() + " em '" + targetTitle + "'");
 		}
+	}
+
+	private static boolean isSupersededHlsSeek(StreamRequestEvent event) {
+		return event.statusCode() == 409 && event.kind() == RequestKind.HLS_SEGMENT;
 	}
 
 	private void addEvent(Instant timestamp, String level, String clientIp, String message) {

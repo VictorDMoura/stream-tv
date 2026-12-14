@@ -431,13 +431,17 @@ def render_frame():
                 d_ret = max(0, cur_net["tcp_retrans"] - prev_net["tcp_retrans"])
                 d_sent = max(0, cur_net["tcp_sent"] - prev_net["tcp_sent"])
                 loss_pct = (d_ret / float(d_sent)) * 100.0 if d_sent > 0 else 0.0
-                if loss_pct >= 2.0 or d_ret >= 20:
+                meaningful_sample = d_sent >= 200
+                if d_ret >= 20 or (meaningful_sample and loss_pct >= 2.0):
                     tag, retrans_col = "PERDA ALTA", C_RED
-                elif loss_pct >= 0.5 or d_ret >= 5:
+                elif d_ret >= 8 or (meaningful_sample and loss_pct >= 0.5):
                     tag, retrans_col = "ATENCAO", C_YELLOW
                 else:
                     tag, retrans_col = "ESTAVEL", C_GREEN
-                retrans_txt = f"+{d_ret} segs ({loss_pct:.2f}%) [{tag}]"
+                if (not meaningful_sample) and d_ret > 0 and tag == "ESTAVEL":
+                    retrans_txt = f"+{d_ret} segs (baixo traf.) [{tag}]"
+                else:
+                    retrans_txt = f"+{d_ret} segs ({loss_pct:.2f}%) [{tag}]"
             else:
                 retrans_txt = "n/d"
         prev_net = cur_net

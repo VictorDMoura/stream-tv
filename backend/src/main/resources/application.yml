@@ -40,6 +40,8 @@ streamtv:
     max-threads: ${STREAMTV_TRANSCODE_THREADS:0}
     readrate: ${STREAMTV_TRANSCODE_READRATE:1.5}
     readrate-burst-seconds: ${STREAMTV_TRANSCODE_BURST_SECONDS:16}
+    hdr-tonemap: ${STREAMTV_HDR_TONEMAP:auto}
+    max-bitrate-mbps: ${STREAMTV_MAX_BITRATE_MBPS:15}
   cache:
     enabled: ${STREAMTV_CACHE_RETENTION_ENABLED:true}
     max-size-mb: ${STREAMTV_CACHE_MAX_SIZE_MB:10240}

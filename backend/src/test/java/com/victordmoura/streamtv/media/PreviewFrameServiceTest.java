@@ -62,6 +62,37 @@ class PreviewFrameServiceTest {
 				.isInstanceOf(PreviewFrameUnavailableException.class);
 	}
 
+	@Test
+	void appliesToneMappingFilterWhenExtractingPreviewFromHdrMedia(@TempDir Path tempDir) throws Exception {
+		ProcessExecutor fakeExecutor = (command, timeout) -> {
+			int vfIdx = command.indexOf("-vf");
+			assertThat(vfIdx).isPositive();
+			assertThat(command.get(vfIdx + 1))
+					.contains("zscale=w=960:h=-2")
+					.contains("tonemap=tonemap=hable");
+			Path outFile = Path.of(command.getLast());
+			try {
+				Files.write(outFile, new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x02});
+			}
+			catch (Exception ex) {
+				throw new AssertionError(ex);
+			}
+			return new ProcessExecutor.ProcessResult(0, "", "", false, false);
+		};
+
+		FfmpegProperties props = new FfmpegProperties(
+				"ffmpeg", "ffprobe", tempDir.toString(), 15, 60, 4, 20, 2
+		);
+		PreviewFrameService service = new PreviewFrameService(props, fakeExecutor);
+		MediaProbeInfo hdrProbe = new MediaProbeInfo(
+				5629.0, 3832, 1600, "hevc", "yuv420p10le",
+				"smpte2084", "bt2020", "bt2020nc", false, List.of(), List.of()
+		);
+
+		Resource frame = service.resolvePreviewFrame(sampleAsset(tempDir), hdrProbe);
+		assertThat(frame.getContentAsByteArray()).startsWith((byte) 0xFF, (byte) 0xD8);
+	}
+
 	private MediaAsset sampleAsset(Path tempDir) {
 		MediaItem item = new MediaItem(
 				"prev-1",

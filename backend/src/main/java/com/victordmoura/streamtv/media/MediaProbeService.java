@@ -104,6 +104,10 @@ public class MediaProbeService {
 		Integer height = null;
 		String videoCodec = null;
 		String pixelFormat = null;
+		String colorTransfer = null;
+		String colorPrimaries = null;
+		String colorSpace = null;
+		boolean dolbyVision = false;
 		List<AudioTrack> audioTracks = new ArrayList<>();
 		List<SubtitleTrack> embeddedSubtitles = new ArrayList<>();
 
@@ -121,6 +125,10 @@ public class MediaProbeService {
 				width = stream.width();
 				height = stream.height();
 				pixelFormat = stream.pixFmt();
+				colorTransfer = normalizeColorToken(stream.colorTransfer());
+				colorPrimaries = normalizeColorToken(stream.colorPrimaries());
+				colorSpace = normalizeColorToken(stream.colorSpace());
+				dolbyVision = hasDolbyVisionSideData(stream.sideDataList());
 				if (durationSeconds == null) {
 					durationSeconds = extractStreamDuration(stream);
 				}
@@ -169,9 +177,37 @@ public class MediaProbeService {
 				height,
 				videoCodec,
 				pixelFormat,
+				colorTransfer,
+				colorPrimaries,
+				colorSpace,
+				dolbyVision,
 				audioTracks,
 				embeddedSubtitles
 		);
+	}
+
+	private String normalizeColorToken(String value) {
+		if (value == null || value.isBlank()) {
+			return null;
+		}
+		String trimmed = value.trim().toLowerCase(Locale.ROOT);
+		return "unknown".equals(trimmed) || "reserved".equals(trimmed) ? null : trimmed;
+	}
+
+	private boolean hasDolbyVisionSideData(List<FfprobeSideData> sideDataList) {
+		if (sideDataList == null || sideDataList.isEmpty()) {
+			return false;
+		}
+		for (FfprobeSideData entry : sideDataList) {
+			if (entry == null || entry.sideDataType() == null) {
+				continue;
+			}
+			String lower = entry.sideDataType().toLowerCase(Locale.ROOT);
+			if (lower.contains("dovi") || lower.contains("dolby vision")) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private Double extractStreamDuration(FfprobeStream stream) {
@@ -278,10 +314,20 @@ public class MediaProbeService {
 			Integer width,
 			Integer height,
 			@JsonProperty("pix_fmt") String pixFmt,
+			@JsonProperty("color_transfer") String colorTransfer,
+			@JsonProperty("color_primaries") String colorPrimaries,
+			@JsonProperty("color_space") String colorSpace,
+			@JsonProperty("side_data_list") List<FfprobeSideData> sideDataList,
 			Integer channels,
 			String duration,
 			FfprobeDisposition disposition,
 			Map<String, String> tags
+	) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record FfprobeSideData(
+			@JsonProperty("side_data_type") String sideDataType
 	) {
 	}
 
