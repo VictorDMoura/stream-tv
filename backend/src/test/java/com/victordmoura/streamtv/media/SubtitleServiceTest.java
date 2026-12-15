@@ -124,6 +124,46 @@ class SubtitleServiceTest {
 				.isInstanceOf(SubtitleNotFoundException.class);
 	}
 
+	@Test
+	void sanitizesEmbeddedAssSubtitleInsteadOfDumpingRawDrawings(@TempDir Path tempDir) throws Exception {
+		Path library = Files.createDirectory(tempDir.resolve("library"));
+		Path cache = Files.createDirectory(tempDir.resolve("cache"));
+		Path video = Files.writeString(library.resolve("Anime.mkv"), "mkv");
+
+		ProcessExecutor fakeFfmpeg = (command, timeout) -> {
+			assertThat(command).contains("-map", "0:3", "-f", "ass");
+			Path output = Path.of(command.getLast());
+			String sampleAss = """
+					[Events]
+					Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+					Dialogue: 0,0:00:01.00,0:00:02.00,FX,,0,0,0,,{\\p1}m 0 0 l 10 10 20 0{\\p0}
+					Dialogue: 0,0:00:05.00,0:00:08.00,Default,,0,0,0,,Olá, Maomao!
+					""";
+			try {
+				Files.writeString(output, sampleAss, StandardCharsets.UTF_8);
+				return new ProcessExecutor.ProcessResult(0, "", "", false, false);
+			}
+			catch (Exception ex) {
+				return new ProcessExecutor.ProcessResult(1, "", ex.getMessage(), false, false);
+			}
+		};
+
+		SubtitleService service = createService(library, cache, fakeFfmpeg);
+		MediaAsset asset = assetFor(video.toRealPath());
+		SubtitleTrack assTrack = new SubtitleTrack(
+				"emb-0", SubtitleSource.EMBEDDED, 3, "ass", "por", "PT-BR [Fansub]", true, true
+		);
+		MediaProbeInfo probe = new MediaProbeInfo(
+				1372.0, 1920, 1080, "hevc", "yuv420p10le", List.of(), List.of(assTrack)
+		);
+
+		Resource vtt = service.resolveWebVtt(asset, probe, "emb-0");
+		String content = vtt.getContentAsString(StandardCharsets.UTF_8);
+		assertThat(content).startsWith("WEBVTT\n\n");
+		assertThat(content).doesNotContain("m 0 0");
+		assertThat(content).contains("00:00:05.000 --> 00:00:08.000\nOlá, Maomao!");
+	}
+
 	private SubtitleService createService(Path library, Path cache, ProcessExecutor executor) {
 		MediaProperties mediaProps = new MediaProperties(
 				List.of(library.toString()), 1024, Set.of("mp4", "mkv")

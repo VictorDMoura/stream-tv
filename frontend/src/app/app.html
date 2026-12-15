@@ -241,7 +241,7 @@
                   <app-media-card
                     [card]="card"
                     [subLabel]="card.year ?? card.folderLabel"
-                    [progressPercent]="progressPercentFor(card.item.id)"
+                    [progressPercent]="progressPercentById()[card.item.id] ?? null"
                     (focused)="previewCard(card)"
                     (selected)="playItem(card.item)"
                   />
@@ -275,7 +275,7 @@
                     <app-media-card
                       [card]="card"
                       [subLabel]="card.item.extension.toUpperCase()"
-                      [progressPercent]="progressPercentFor(card.item.id)"
+                      [progressPercent]="progressPercentById()[card.item.id] ?? null"
                       (selected)="playItem(card.item)"
                     />
                   }
@@ -317,7 +317,7 @@
                 @for (card of cards(); track card.item.id) {
                   <app-media-card
                     [card]="card"
-                    [progressPercent]="progressPercentFor(card.item.id)"
+                    [progressPercent]="progressPercentById()[card.item.id] ?? null"
                     (selected)="playItem(card.item)"
                   />
                 }
@@ -372,7 +372,7 @@
                   @for (card of searchResults(); track card.item.id) {
                     <app-media-card
                       [card]="card"
-                      [progressPercent]="progressPercentFor(card.item.id)"
+                      [progressPercent]="progressPercentById()[card.item.id] ?? null"
                       (selected)="playItem(card.item)"
                     />
                   }

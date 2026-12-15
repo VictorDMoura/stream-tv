@@ -1,5 +1,7 @@
 :host {
   display: block;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 230px;
 }
 
 .media-card {

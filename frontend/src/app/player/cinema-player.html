@@ -23,9 +23,10 @@
     (timeupdate)="onTimeUpdate()"
     (contextmenu)="blockContextMenu($event)"
   >
-    @for (track of selectableSubtitles(); track track.id) {
+    @if (activeSubtitleTrack(); as track) {
       <track
         kind="subtitles"
+        default
         [src]="subtitleUrl(track.id)"
         [srclang]="track.language || 'und'"
         [label]="track.label"

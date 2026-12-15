@@ -50,16 +50,14 @@ export class SettingsView {
   private readonly sampleIndex = signal(0);
   private readonly failedPreviewIds = signal<Record<string, true>>({});
 
-  protected readonly sampleCards = computed<MediaCardView[]>(() =>
-    this.items().map((item) => toMediaCardView(item)),
-  );
+  protected readonly hasMultipleSamples = computed(() => this.items().length > 1);
 
   protected readonly currentSample = computed<MediaCardView | null>(() => {
-    const list = this.sampleCards();
+    const list = this.items();
     if (list.length === 0) {
       return null;
     }
-    return list[this.sampleIndex() % list.length];
+    return toMediaCardView(list[this.sampleIndex() % list.length]);
   });
 
   protected readonly previewImageUrl = computed<string | null>(() => {
@@ -138,7 +136,7 @@ export class SettingsView {
   }
 
   protected cycleSampleMovie(): void {
-    const count = this.sampleCards().length;
+    const count = this.items().length;
     if (count > 1) {
       this.sampleIndex.update((index) => (index + 1) % count);
     }

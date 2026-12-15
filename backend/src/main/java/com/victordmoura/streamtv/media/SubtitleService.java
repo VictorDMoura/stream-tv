@@ -27,6 +27,7 @@ import com.victordmoura.streamtv.config.FfmpegProperties;
 import com.victordmoura.streamtv.config.MediaProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -42,19 +43,40 @@ public class SubtitleService {
 	private final PathSecurityValidator pathSecurityValidator;
 	private final ProcessExecutor processExecutor;
 	private final SrtToWebVttConverter srtToWebVttConverter;
+	private final AssToWebVttConverter assToWebVttConverter;
 
+	@Autowired
 	public SubtitleService(
 			MediaProperties mediaProperties,
 			FfmpegProperties ffmpegProperties,
 			PathSecurityValidator pathSecurityValidator,
 			ProcessExecutor processExecutor,
-			SrtToWebVttConverter srtToWebVttConverter
+			SrtToWebVttConverter srtToWebVttConverter,
+			AssToWebVttConverter assToWebVttConverter
 	) {
 		this.mediaProperties = mediaProperties;
 		this.ffmpegProperties = ffmpegProperties;
 		this.pathSecurityValidator = pathSecurityValidator;
 		this.processExecutor = processExecutor;
 		this.srtToWebVttConverter = srtToWebVttConverter;
+		this.assToWebVttConverter = assToWebVttConverter;
+	}
+
+	SubtitleService(
+			MediaProperties mediaProperties,
+			FfmpegProperties ffmpegProperties,
+			PathSecurityValidator pathSecurityValidator,
+			ProcessExecutor processExecutor,
+			SrtToWebVttConverter srtToWebVttConverter
+	) {
+		this(
+				mediaProperties,
+				ffmpegProperties,
+				pathSecurityValidator,
+				processExecutor,
+				srtToWebVttConverter,
+				new AssToWebVttConverter()
+		);
 	}
 
 	public List<SubtitleTrack> listSubtitles(MediaAsset asset, MediaProbeInfo probeInfo) {
@@ -102,24 +124,28 @@ public class SubtitleService {
 			return new FileSystemResource(external.filePath());
 		}
 
+		boolean isAss = isAssCodec(external.track().codec());
 		Path cachedVtt = resolveSubtitleCachePath(
 				asset.item().id(),
 				external.track().id(),
-				resolveLastModifiedMillis(external.filePath())
+				resolveLastModifiedMillis(external.filePath()),
+				isAss ? "-assv1" : ""
 		);
 		if (Files.isRegularFile(cachedVtt)) {
 			return new FileSystemResource(cachedVtt);
 		}
 
 		try {
-			String srtContent = readSubtitleText(external.filePath());
-			String vttContent = srtToWebVttConverter.convert(srtContent);
+			String rawContent = readSubtitleText(external.filePath());
+			String vttContent = isAss
+					? assToWebVttConverter.convert(rawContent)
+					: srtToWebVttConverter.convert(rawContent);
 			writeCacheAtomically(cachedVtt, vttContent);
 			return new FileSystemResource(cachedVtt);
 		}
 		catch (IOException ex) {
 			log.warn(
-					"Failed to convert external SRT subtitle {}: {}",
+					"Failed to convert external subtitle {}: {}",
 					external.filePath(),
 					ex.getMessage()
 			);
@@ -128,10 +154,12 @@ public class SubtitleService {
 	}
 
 	private Resource extractAndCacheEmbeddedSubtitle(MediaAsset asset, SubtitleTrack track) {
+		boolean isAss = isAssCodec(track.codec());
 		Path cachedVtt = resolveSubtitleCachePath(
 				asset.item().id(),
 				track.id(),
-				asset.item().lastModified().toEpochMilli()
+				asset.item().lastModified().toEpochMilli(),
+				isAss ? "-assv1" : ""
 		);
 		if (Files.isRegularFile(cachedVtt)) {
 			return new FileSystemResource(cachedVtt);
@@ -141,7 +169,9 @@ public class SubtitleService {
 		try {
 			Path parentDir = cachedVtt.getParent();
 			Files.createDirectories(parentDir);
-			tempOutput = Files.createTempFile(parentDir, track.id() + "-", ".vtt.tmp");
+			String tempSuffix = isAss ? ".ass.tmp" : ".vtt.tmp";
+			String outputFormat = isAss ? "ass" : "webvtt";
+			tempOutput = Files.createTempFile(parentDir, track.id() + "-", tempSuffix);
 
 			List<String> command = List.of(
 					ffmpegProperties.ffmpegPath(),
@@ -149,7 +179,7 @@ public class SubtitleService {
 					"-y",
 					"-i", asset.filePath().toString(),
 					"-map", "0:" + track.streamIndex(),
-					"-f", "webvtt",
+					"-f", outputFormat,
 					tempOutput.toString()
 			);
 
@@ -172,8 +202,15 @@ public class SubtitleService {
 				throw new SubtitleUnavailableException("Failed to extract embedded subtitle track");
 			}
 
-			Files.move(tempOutput, cachedVtt, StandardCopyOption.REPLACE_EXISTING);
-			tempOutput = null;
+			if (isAss) {
+				String assText = readSubtitleText(tempOutput);
+				String cleanVtt = assToWebVttConverter.convert(assText);
+				writeCacheAtomically(cachedVtt, cleanVtt);
+			}
+			else {
+				Files.move(tempOutput, cachedVtt, StandardCopyOption.REPLACE_EXISTING);
+				tempOutput = null;
+			}
 			return new FileSystemResource(cachedVtt);
 		}
 		catch (IOException ex) {
@@ -183,6 +220,10 @@ public class SubtitleService {
 		finally {
 			deleteQuietly(tempOutput);
 		}
+	}
+
+	private boolean isAssCodec(String codec) {
+		return "ass".equalsIgnoreCase(codec) || "ssa".equalsIgnoreCase(codec);
 	}
 
 	private Map<String, ExternalSubtitle> discoverExternalSubtitles(MediaAsset asset) {
@@ -213,7 +254,10 @@ public class SubtitleService {
 				Path realSubtitle = confined.get();
 				String fileName = realSubtitle.getFileName().toString();
 				String ext = extractExtension(fileName);
-				if (!"srt".equals(ext) && !"vtt".equals(ext)) {
+				if (!"srt".equals(ext)
+						&& !"vtt".equals(ext)
+						&& !"ass".equals(ext)
+						&& !"ssa".equals(ext)) {
 					return;
 				}
 				String subBase = stripExtension(fileName);
@@ -223,7 +267,12 @@ public class SubtitleService {
 
 				String language = extractExternalLanguage(videoBaseName, subBase);
 				String label = buildExternalLabel(language, ext);
-				String codec = "vtt".equals(ext) ? "webvtt" : "subrip";
+				String codec = switch (ext) {
+					case "vtt" -> "webvtt";
+					case "ass" -> "ass";
+					case "ssa" -> "ssa";
+					default -> "subrip";
+				};
 				String relative = realRoot.relativize(realSubtitle).toString().replace('\\', '/');
 				String id = generateExternalId(relative);
 
@@ -290,13 +339,18 @@ public class SubtitleService {
 		return "Externa (" + format + ")";
 	}
 
-	private Path resolveSubtitleCachePath(String mediaId, String trackId, long versionStamp) {
+	private Path resolveSubtitleCachePath(
+			String mediaId,
+			String trackId,
+			long versionStamp,
+			String variantSuffix
+	) {
 		Path cacheRoot = ffmpegProperties.cacheDirPath().toAbsolutePath().normalize();
 		String safeMediaId = sanitizeToken(mediaId);
 		String safeTrackId = sanitizeToken(trackId);
 		return cacheRoot.resolve("subtitles")
 				.resolve(safeMediaId)
-				.resolve(safeTrackId + "-" + versionStamp + ".vtt");
+				.resolve(safeTrackId + "-" + versionStamp + variantSuffix + ".vtt");
 	}
 
 	private void writeCacheAtomically(Path target, String content) throws IOException {

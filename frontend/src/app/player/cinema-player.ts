@@ -34,6 +34,7 @@ import {
   matchesLanguagePreference,
 } from '../preferences/user-preferences.models';
 import { UserStateService } from '../preferences/user-state.service';
+import { buildLowMemoryHlsConfig } from './hls-memory-config';
 import {
   WEBOS_KEY_CODES,
   isBackKey,
@@ -141,6 +142,7 @@ export class CinemaPlayer {
   private manualHideUntilMs = 0;
   private lastPointerX: number | null = null;
   private lastPointerY: number | null = null;
+  private lastCueAdjustKey: string | null = null;
 
   private seekHoldDirection: 1 | -1 | null = null;
   private seekHoldStartMs = 0;
@@ -156,23 +158,19 @@ export class CinemaPlayer {
     if (!video?.textTracks) {
       return;
     }
-    const tracks = this.selectableSubtitles();
-    const showingIndices: number[] = [];
-    for (let i = 0; i < video.textTracks.length; i++) {
-      if (video.textTracks[i].mode === 'showing') {
-        showingIndices.push(i);
+    const activeId = this.selectedSubtitleId();
+    let showingCount = 0;
+    for (const track of video.textTracks) {
+      if (track.mode === 'showing') {
+        showingCount++;
       }
     }
-    // Prevent browsers from auto-enabling a second subtitle track simultaneously
-    if (showingIndices.length > 1) {
-      this.applyExclusiveSubtitleMode(video, this.selectedSubtitleId());
+    if (showingCount > 1) {
+      this.applyExclusiveSubtitleMode(video, activeId);
       return;
     }
-    const showingIndex = showingIndices.length === 1 ? showingIndices[0] : -1;
-    const nextId =
-      showingIndex >= 0 && showingIndex < tracks.length ? tracks[showingIndex].id : null;
-    if (this.selectedSubtitleId() !== nextId) {
-      this.selectedSubtitleId.set(nextId);
+    if (activeId !== null && video.textTracks.length > 0 && showingCount === 0) {
+      this.selectedSubtitleId.set(null);
     }
   };
 
@@ -215,13 +213,16 @@ export class CinemaPlayer {
     return info ? info.subtitles.filter((sub) => sub.textBased) : [];
   });
 
-  protected readonly activeSubtitleLabel = computed(() => {
+  protected readonly activeSubtitleTrack = computed<SubtitleTrack | null>(() => {
     const activeId = this.selectedSubtitleId();
     if (!activeId) {
-      return 'Desativada';
+      return null;
     }
-    const found = this.selectableSubtitles().find((sub) => sub.id === activeId);
-    return found ? found.label : 'Desativada';
+    return this.selectableSubtitles().find((sub) => sub.id === activeId) ?? null;
+  });
+
+  protected readonly activeSubtitleLabel = computed(() => {
+    return this.activeSubtitleTrack()?.label ?? 'Desativada';
   });
 
   protected readonly subtitleOffsetLabel = computed(() =>
@@ -361,7 +362,7 @@ export class CinemaPlayer {
         const activeId = this.selectedSubtitleId();
         const offsetMs = this.subtitleOffsetMs();
         const verticalPosition = this.preferences().subtitleVerticalPosition;
-        this.selectableSubtitles();
+        this.activeSubtitleTrack();
         if (!video?.textTracks) {
           return;
         }
@@ -655,10 +656,9 @@ export class CinemaPlayer {
     this.exitFullscreen();
     this.destroyHls();
     this.detachTextTracksListener();
-    const video = this.videoPlayer()?.nativeElement;
-    if (video && typeof video.pause === 'function') {
-      video.pause();
-    }
+    this.lastCueAdjustKey = null;
+    this.releaseVideoElement(this.videoPlayer()?.nativeElement);
+    this.details.set(null);
   }
 
   protected revealControls(): void {
@@ -1034,7 +1034,11 @@ export class CinemaPlayer {
   }
 
   private async attachSource(video: HTMLVideoElement, hlsUrl: string): Promise<void> {
+    const hadPreviousSource = this.attachedSourceUrl !== null;
     this.destroyHls();
+    if (hadPreviousSource) {
+      this.releaseVideoElement(video);
+    }
     this.attachedSourceUrl = hlsUrl;
     const sequence = ++this.attachSequence;
     const seekTarget = this.pendingSeekSeconds;
@@ -1046,11 +1050,18 @@ export class CinemaPlayer {
     }
 
     if (Hls.isSupported()) {
-      const hls = new Hls({
-        enableWorker: true,
-        backBufferLength: 60,
-        startPosition: seekTarget ?? -1,
-      });
+      const nav =
+        typeof navigator !== 'undefined'
+          ? (navigator as Navigator & { deviceMemory?: number })
+          : null;
+      const hls = new Hls(
+        buildLowMemoryHlsConfig({
+          userAgent: nav?.userAgent ?? '',
+          deviceMemoryGb: nav?.deviceMemory,
+          videoHeight: untracked(() => this.details()?.height ?? null),
+          startPosition: seekTarget,
+        }),
+      );
       this.hlsInstance = hls;
 
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -1086,6 +1097,7 @@ export class CinemaPlayer {
       });
 
       let networkRetries = 0;
+      let mediaRetries = 0;
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal) {
           return;
@@ -1093,7 +1105,8 @@ export class CinemaPlayer {
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
           networkRetries++;
           hls.startLoad();
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+          mediaRetries++;
           hls.recoverMediaError();
         } else {
           this.fallbackToDirectStream(video, seekTarget);
@@ -1144,12 +1157,10 @@ export class CinemaPlayer {
     if (!video.textTracks) {
       return;
     }
-    const tracks = this.selectableSubtitles();
-    const activeIndex = activeId ? tracks.findIndex((t) => t.id === activeId) : -1;
     this.isApplyingTrackMode = true;
     try {
       for (let i = 0; i < video.textTracks.length; i++) {
-        const desiredMode: TextTrackMode = i === activeIndex ? 'showing' : 'disabled';
+        const desiredMode: TextTrackMode = activeId !== null && i === 0 ? 'showing' : 'disabled';
         if (video.textTracks[i].mode !== desiredMode) {
           video.textTracks[i].mode = desiredMode;
         }
@@ -1165,17 +1176,34 @@ export class CinemaPlayer {
     verticalPosition: number,
     forceRepaint: boolean,
   ): void {
-    if (!video.textTracks) {
+    if (!video.textTracks || video.textTracks.length === 0) {
       return;
     }
+    const activeId = this.selectedSubtitleId() ?? '';
+    let activeTrack: TextTrack | null = null;
+    for (const track of video.textTracks) {
+      if (track.mode === 'showing') {
+        activeTrack = track;
+        break;
+      }
+    }
+    if (!activeTrack) {
+      return;
+    }
+
+    const cueCount = activeTrack.cues?.length ?? 0;
+    const adjustKey = `${activeId}:${cueCount}:${offsetMs}:${verticalPosition}`;
+    if (adjustKey === this.lastCueAdjustKey) {
+      return;
+    }
+
     this.isApplyingTrackMode = true;
     try {
-      for (const track of Array.from(video.textTracks)) {
-        const count = applyCueAdjustments(track, offsetMs, verticalPosition);
-        if (forceRepaint && count > 0 && track.mode === 'showing') {
-          track.mode = 'hidden';
-          track.mode = 'showing';
-        }
+      const count = applyCueAdjustments(activeTrack, offsetMs, verticalPosition);
+      this.lastCueAdjustKey = adjustKey;
+      if (forceRepaint && count > 0 && activeTrack.mode === 'showing') {
+        activeTrack.mode = 'hidden';
+        activeTrack.mode = 'showing';
       }
     } finally {
       this.isApplyingTrackMode = false;
@@ -1202,10 +1230,37 @@ export class CinemaPlayer {
   private destroyHls(): void {
     this.attachSequence++;
     if (this.hlsInstance) {
+      this.hlsInstance.stopLoad();
+      this.hlsInstance.detachMedia();
       this.hlsInstance.destroy();
       this.hlsInstance = null;
     }
     this.attachedSourceUrl = null;
+  }
+
+  private releaseVideoElement(video: HTMLVideoElement | undefined): void {
+    if (!video) {
+      return;
+    }
+    if (typeof video.pause === 'function') {
+      video.pause();
+    }
+    if (video.textTracks) {
+      for (const track of video.textTracks) {
+        track.mode = 'disabled';
+      }
+    }
+    try {
+      if ('srcObject' in video && video.srcObject !== null) {
+        video.srcObject = null;
+      }
+    } catch {
+      // Ignore readonly srcObject in minimal test DOMs
+    }
+    video.removeAttribute('src');
+    if (typeof video.load === 'function') {
+      video.load();
+    }
   }
 
   private ensureTextTracksListener(textTracks: TextTrackList): void {
