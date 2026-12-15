@@ -18,6 +18,8 @@
         @if (previewImageUrl(); as frameUrl) {
           <img
             class="preview-frame"
+            loading="lazy"
+            decoding="async"
             [src]="frameUrl"
             [alt]="'Frame real do vídeo ' + (currentSample()?.displayTitle ?? '')"
             (error)="onPreviewError(currentSample()!.item.id)"
@@ -48,7 +50,7 @@
           <strong>{{ currentSample()?.displayTitle ?? 'Cenário padrão' }}</strong>
         </div>
 
-        @if (sampleCards().length > 1) {
+        @if (hasMultipleSamples()) {
           <button
             type="button"
             class="back-pill"

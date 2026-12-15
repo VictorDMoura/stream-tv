@@ -59,4 +59,14 @@ describe('applyCueAdjustments', () => {
     expect(cue.snapToLines).toBe(true);
     expect(cue.line).toBe('auto');
   });
+
+  it('skips untouched cues on neutral default settings without mutating them', () => {
+    const cue: MockCue = { startTime: 5, endTime: 8, line: 'auto', snapToLines: true };
+    const track = createTrack([cue]);
+
+    expect(applyCueAdjustments(track, 0, DEFAULT_SUBTITLE_VERTICAL_POSITION)).toBe(0);
+    expect(cue.startTime).toBe(5);
+    expect(cue.endTime).toBe(8);
+    expect(cue.line).toBe('auto');
+  });
 });

@@ -554,4 +554,71 @@ describe('CinemaPlayer', () => {
     });
     expect(root.textContent).toContain('Áudio: Original (ENG)');
   });
+
+  it('mounts only the active subtitle track in DOM and releases video resources on close', async () => {
+    const multiSubDetails: MediaDetails = {
+      ...sampleDetails,
+      subtitles: [
+        {
+          id: 'emb-0',
+          source: 'EMBEDDED',
+          streamIndex: 3,
+          codec: 'ass',
+          language: 'por',
+          label: 'PT-BR FULL',
+          textBased: true,
+          defaultTrack: true,
+        },
+        {
+          id: 'emb-1',
+          source: 'EMBEDDED',
+          streamIndex: 4,
+          codec: 'ass',
+          language: 'por',
+          label: 'PT-BR FORCE',
+          textBased: true,
+          defaultTrack: false,
+        },
+      ],
+    };
+
+    const fixture = TestBed.createComponent(CinemaPlayer);
+    fixture.componentRef.setInput('media', sampleItem);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/media/vid-1').flush(multiSubDetails);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const video = root.querySelector('video') as HTMLVideoElement;
+    const loadSpy = vi.fn();
+    Object.defineProperty(video, 'load', { value: loadSpy, configurable: true });
+
+    // Only the single active track is mounted (not both tracks simultaneously)
+    expect(root.querySelectorAll('track').length).toBe(1);
+    expect(root.querySelector('track')?.getAttribute('src')).toBe(
+      '/api/media/vid-1/subtitles/emb-0',
+    );
+
+    // Cycling to second subtitle replaces the single mounted track
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
+    fixture.detectChanges();
+    expect(root.querySelectorAll('track').length).toBe(1);
+    expect(root.querySelector('track')?.getAttribute('src')).toBe(
+      '/api/media/vid-1/subtitles/emb-1',
+    );
+
+    // Cycling to off unmounts all <track> elements
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
+    fixture.detectChanges();
+    expect(root.querySelectorAll('track').length).toBe(0);
+
+    // Closing player releases video decoder src and calls load()
+    video.setAttribute('src', '/api/media/vid-1/stream');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(video.hasAttribute('src')).toBe(false);
+    expect(loadSpy).toHaveBeenCalled();
+  });
 });

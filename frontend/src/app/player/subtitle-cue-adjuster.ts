@@ -26,12 +26,16 @@ export function applyCueAdjustments(
 
   const offsetSeconds = offsetMs / 1000;
   const targetLine = subtitleHeightToCueLine(verticalPosition);
+  const isNeutral = offsetMs === 0 && targetLine === null;
   let updated = 0;
 
-  for (const rawCue of Array.from(cues)) {
+  for (const rawCue of cues) {
     const cue = rawCue as PositionedCue;
     let snapshot = originalCueSnapshots.get(cue);
     if (!snapshot) {
+      if (isNeutral) {
+        continue;
+      }
       snapshot = {
         startTime: cue.startTime,
         endTime: cue.endTime,

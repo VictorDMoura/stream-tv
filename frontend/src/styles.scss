@@ -36,7 +36,7 @@ body {
     rgba(147, 197, 253, 0.1) 0%,
     rgba(7, 9, 13, 0) 70%
   );
-  background-attachment: fixed;
+  background-repeat: no-repeat;
   color: var(--text-primary);
   font-family:
     system-ui,
@@ -181,6 +181,8 @@ body {
   gap: 0.6rem;
   padding: 1.2rem 1.3rem;
   min-height: 124px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 130px;
   border: 2px solid var(--border-subtle);
   border-radius: var(--radius-md);
   color: var(--text-primary);

@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   OnInit,
   computed,
@@ -8,6 +9,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { Subscription } from 'rxjs';
 import {
   FolderCollection,
   MediaCardView,
@@ -57,8 +59,10 @@ interface StreamTvHistoryState {
 export class App implements OnInit {
   private readonly mediaService = inject(MediaService);
   private readonly userStateService = inject(UserStateService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
   private pendingBackSync = false;
+  private catalogSub: Subscription | null = null;
 
   protected readonly items = signal<MediaItem[]>([]);
   protected readonly loading = signal(false);
@@ -157,7 +161,29 @@ export class App implements OnInit {
     return `Continuar de ${formatPlaybackTimestamp(progress.positionSeconds)}`;
   });
 
+  protected readonly progressPercentById = computed<Record<string, number>>(() => {
+    const progressMap = this.userStateService.progressById();
+    const percents: Record<string, number> = {};
+    for (const [mediaId, progress] of Object.entries(progressMap)) {
+      if (!progress || progress.completed || progress.positionSeconds < 10) {
+        continue;
+      }
+      percents[mediaId] =
+        progress.durationSeconds > 0
+          ? Math.min(
+              100,
+              Math.max(2, Math.round((progress.positionSeconds / progress.durationSeconds) * 100)),
+            )
+          : 15;
+    }
+    return percents;
+  });
+
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => {
+      this.catalogSub?.unsubscribe();
+      this.catalogSub = null;
+    });
     this.replaceHistoryState({
       streamTv: true,
       view: 'catalog',
@@ -169,25 +195,12 @@ export class App implements OnInit {
     this.loadCatalog();
   }
 
-  protected progressPercentFor(mediaId: string): number | null {
-    const progress = this.userStateService.progressById()[mediaId];
-    if (!progress || progress.completed || progress.positionSeconds < 10) {
-      return null;
-    }
-    if (progress.durationSeconds <= 0) {
-      return 15;
-    }
-    return Math.min(
-      100,
-      Math.max(2, Math.round((progress.positionSeconds / progress.durationSeconds) * 100)),
-    );
-  }
-
   protected loadCatalog(forceRefresh = false): void {
+    this.catalogSub?.unsubscribe();
     this.loading.set(true);
     this.errorMessage.set(null);
 
-    this.mediaService.listMedia(forceRefresh).subscribe({
+    this.catalogSub = this.mediaService.listMedia(forceRefresh).subscribe({
       next: (media) => {
         this.items.set(media);
         this.loading.set(false);

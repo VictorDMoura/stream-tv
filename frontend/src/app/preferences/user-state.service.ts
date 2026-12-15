@@ -1,5 +1,6 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { MediaService } from '../media/media.service';
 import {
   DEFAULT_USER_PREFERENCES,
@@ -13,16 +14,35 @@ import {
 export class UserStateService {
   private readonly http = inject(HttpClient);
   private readonly mediaService = inject(MediaService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly preferences = signal<UserPreferences>(DEFAULT_USER_PREFERENCES);
   readonly progressById = signal<Record<string, PlaybackProgress>>({});
   readonly saveStatus = signal<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   private saveStatusTimer: ReturnType<typeof setTimeout> | null = null;
+  private prefsLoadSub: Subscription | null = null;
+  private progressLoadSub: Subscription | null = null;
+  private prefsSaveSub: Subscription | null = null;
+  private readonly progressSaveSubs = new Map<string, Subscription>();
+
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.clearSaveTimer();
+      this.prefsLoadSub?.unsubscribe();
+      this.progressLoadSub?.unsubscribe();
+      this.prefsSaveSub?.unsubscribe();
+      for (const sub of this.progressSaveSubs.values()) {
+        sub.unsubscribe();
+      }
+      this.progressSaveSubs.clear();
+    });
+  }
 
   loadAll(): void {
     const base = this.mediaService.getApiBaseUrl();
-    this.http.get<UserPreferences>(`${base}/api/preferences`).subscribe({
+    this.prefsLoadSub?.unsubscribe();
+    this.prefsLoadSub = this.http.get<UserPreferences>(`${base}/api/preferences`).subscribe({
       next: (prefs) => {
         if (prefs) {
           this.preferences.set(this.normalizePreferences(prefs));
@@ -33,7 +53,8 @@ export class UserStateService {
       },
     });
 
-    this.http.get<PlaybackProgress[]>(`${base}/api/progress`).subscribe({
+    this.progressLoadSub?.unsubscribe();
+    this.progressLoadSub = this.http.get<PlaybackProgress[]>(`${base}/api/progress`).subscribe({
       next: (list) => {
         const mapped: Record<string, PlaybackProgress> = {};
         for (const item of list ?? []) {
@@ -59,7 +80,8 @@ export class UserStateService {
     this.clearSaveTimer();
 
     const base = this.mediaService.getApiBaseUrl();
-    this.http.put<UserPreferences>(`${base}/api/preferences`, next).subscribe({
+    this.prefsSaveSub?.unsubscribe();
+    this.prefsSaveSub = this.http.put<UserPreferences>(`${base}/api/preferences`, next).subscribe({
       next: (saved) => {
         this.preferences.set(this.normalizePreferences(saved));
         this.saveStatus.set('saved');
@@ -87,19 +109,24 @@ export class UserStateService {
     this.progressById.update((current) => ({ ...current, [mediaId]: optimistic }));
 
     const base = this.mediaService.getApiBaseUrl();
-    this.http
+    this.progressSaveSubs.get(mediaId)?.unsubscribe();
+    const sub = this.http
       .put<PlaybackProgress>(`${base}/api/progress/${encodeURIComponent(mediaId)}`, request)
       .subscribe({
         next: (saved) => {
           this.progressById.update((current) => ({ ...current, [mediaId]: saved }));
+          this.progressSaveSubs.delete(mediaId);
         },
         error: () => {
-          // Best-effort persistence
+          this.progressSaveSubs.delete(mediaId);
         },
       });
+    this.progressSaveSubs.set(mediaId, sub);
   }
 
   clearProgress(mediaId: string): void {
+    this.progressSaveSubs.get(mediaId)?.unsubscribe();
+    this.progressSaveSubs.delete(mediaId);
     this.progressById.update((current) => {
       const copy = { ...current };
       delete copy[mediaId];
@@ -107,11 +134,15 @@ export class UserStateService {
     });
 
     const base = this.mediaService.getApiBaseUrl();
-    this.http.delete(`${base}/api/progress/${encodeURIComponent(mediaId)}`).subscribe({
+    const sub = this.http.delete(`${base}/api/progress/${encodeURIComponent(mediaId)}`).subscribe({
+      next: () => {
+        this.progressSaveSubs.delete(mediaId);
+      },
       error: () => {
-        // Best-effort cleanup
+        this.progressSaveSubs.delete(mediaId);
       },
     });
+    this.progressSaveSubs.set(mediaId, sub);
   }
 
   getProgress(mediaId: string): PlaybackProgress | null {
