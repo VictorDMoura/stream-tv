@@ -125,6 +125,51 @@ class StreamTelemetryServiceTest {
 	}
 
 	@Test
+	void excludesSupersededHlsSeekConflictFromErrorCountersAndLatency() {
+		MutableClock clock = new MutableClock(Instant.parse("2026-12-14T17:16:00Z"));
+		HlsSessionService hlsSessionService = mock(HlsSessionService.class);
+		when(hlsSessionService.listActiveSessions()).thenReturn(List.of());
+
+		StreamTelemetryService service = new StreamTelemetryService(
+				new MonitoringProperties(true, 30, 10), hlsSessionService, clock
+		);
+
+		service.record(new StreamRequestEvent(
+				"198.51.100.20",
+				"Mozilla/5.0 (Web0S; Linux/SmartTV)",
+				RequestKind.HLS_SEGMENT,
+				"HLS",
+				"movie-1",
+				"Resident Evil",
+				1,
+				200,
+				500_000L,
+				100L,
+				false
+		));
+		service.record(new StreamRequestEvent(
+				"198.51.100.20",
+				"Mozilla/5.0 (Web0S; Linux/SmartTV)",
+				RequestKind.HLS_SEGMENT,
+				"HLS",
+				"movie-1",
+				"Resident Evil",
+				1,
+				409,
+				0L,
+				5_000L,
+				false
+		));
+
+		DashboardSnapshot snapshot = service.snapshot();
+		assertThat(snapshot.network().http4xxCount()).isZero();
+		assertThat(snapshot.network().http5xxCount()).isZero();
+		assertThat(snapshot.network().avgSegmentLatencyMs()).isEqualTo(100.0);
+		assertThat(snapshot.recentEvents())
+				.noneMatch(ev -> "WARN".equals(ev.level()) || "ERROR".equals(ev.level()));
+	}
+
+	@Test
 	void detectsFriendlyDeviceLabelsFromUserAgent() {
 		assertThat(StreamTelemetryService.detectDeviceLabel("Mozilla/5.0 (Web0S; Linux/SmartTV)"))
 				.isEqualTo("LG webOS TV");

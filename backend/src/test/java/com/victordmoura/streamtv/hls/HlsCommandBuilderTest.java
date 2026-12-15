@@ -6,6 +6,8 @@ import java.util.List;
 import com.victordmoura.streamtv.config.FfmpegProperties;
 import com.victordmoura.streamtv.config.TranscodeProperties;
 import com.victordmoura.streamtv.media.AudioTrack;
+import com.victordmoura.streamtv.media.HdrToneMapDetector;
+import com.victordmoura.streamtv.media.HdrToneMapPlan;
 import com.victordmoura.streamtv.media.MediaProbeInfo;
 import com.victordmoura.streamtv.media.ProcessExecutor;
 import org.junit.jupiter.api.Test;
@@ -85,6 +87,71 @@ class HlsCommandBuilderTest {
 		assertThat(cmd).containsSubsequence("-c:v", "h264_nvenc", "-preset", "p4");
 		assertThat(cmd).containsSubsequence("-forced-idr", "1", "-no-scenecut", "1");
 		assertThat(cmd).containsSubsequence("-start_number", "1050", "-output_ts_offset", "4200");
+		assertThat(cmd).containsSubsequence("-b:v", "0");
+		assertThat(cmd).containsSubsequence("-maxrate", "15M", "-bufsize", "30M");
 		assertThat(cmd.getLast()).endsWith("ffmpeg.m3u8");
+	}
+
+	@Test
+	void appliesLibplaceboHdrToneMappingAndBt709TagsFor4kDolbyVisionMedia() {
+		TranscodeProperties transcodeProps = new TranscodeProperties("nvenc", 0, 1.5, 16, "auto", 16);
+		ProcessExecutor nvencOk = (command, timeout) ->
+				new ProcessExecutor.ProcessResult(0, "", "", false, false);
+		VideoEncoderDetector encoderDetector = new VideoEncoderDetector(properties, transcodeProps, nvencOk);
+		HdrToneMapDetector toneMapDetector = HdrToneMapDetector.fixed(
+				HdrToneMapPlan.libplacebo(1), HdrToneMapPlan.zscale()
+		);
+		HlsCommandBuilder builder = new HlsCommandBuilder(
+				properties, transcodeProps, encoderDetector, toneMapDetector
+		);
+
+		MediaProbeInfo hdr4kDv = new MediaProbeInfo(
+				5629.0, 3832, 1600, "hevc", "yuv420p10le",
+				"smpte2084", "bt2020", "bt2020nc", true,
+				List.of(new AudioTrack(1, 0, "eac3", "por", null, 6, true)),
+				List.of()
+		);
+
+		List<String> cmd = builder.buildCommand(
+				Path.of("resident_4k_dv.mkv"), hdr4kDv, 0, Path.of("out")
+		);
+
+		assertThat(cmd).containsSubsequence("-init_hw_device", "vulkan=vk:1", "-filter_hw_device", "vk");
+		assertThat(cmd).containsSubsequence("-hwaccel", "auto");
+		int vfIdx = cmd.indexOf("-vf");
+		assertThat(vfIdx).isPositive();
+		assertThat(cmd.get(vfIdx + 1))
+				.contains("libplacebo=tonemapping=bt.2390")
+				.contains("colorspace=bt709")
+				.contains("range=tv");
+		assertThat(cmd).containsSubsequence("-maxrate", "16M", "-bufsize", "32M");
+		assertThat(cmd).containsSubsequence(
+				"-colorspace", "bt709",
+				"-color_primaries", "bt709",
+				"-color_trc", "bt709",
+				"-color_range", "tv"
+		);
+	}
+
+	@Test
+	void usesZscaleFallbackForHlgAndPreventsDirectRemuxOnHdrH264() {
+		MediaProbeInfo hlgH264 = new MediaProbeInfo(
+				1200.0, 3840, 2160, "h264", "yuv420p",
+				"arib-std-b67", "bt2020", "bt2020nc", false,
+				List.of(new AudioTrack(1, 0, "aac", "eng", null, 2, true)),
+				List.of()
+		);
+
+		assertThat(cpuBuilder.canRemuxVideoDirectly(hlgH264)).isFalse();
+
+		List<String> cmd = cpuBuilder.buildCommand(
+				Path.of("hlg.mkv"), hlgH264, 0, Path.of("out")
+		);
+		int vfIdx = cmd.indexOf("-vf");
+		assertThat(vfIdx).isPositive();
+		assertThat(cmd.get(vfIdx + 1))
+				.contains("zscale=tin=arib-std-b67")
+				.contains("tonemap=tonemap=hable");
+		assertThat(cmd).containsSubsequence("-colorspace", "bt709", "-color_trc", "bt709");
 	}
 }

@@ -148,6 +148,45 @@ class MediaProbeServiceTest {
 		MediaProbeInfo info = service.probe(sampleAsset());
 
 		assertThat(info.durationSeconds()).isCloseTo(8301.335, org.assertj.core.data.Offset.offset(0.01));
+		assertThat(info.isHdr()).isFalse();
+	}
+
+	@Test
+	void detectsHdr10AndDolbyVisionColorMetadata() {
+		String hdrDolbyJson = """
+				{
+				  "format": { "duration": "5629.0" },
+				  "streams": [
+				    {
+				      "index": 0,
+				      "codec_type": "video",
+				      "codec_name": "hevc",
+				      "width": 3832,
+				      "height": 1600,
+				      "pix_fmt": "yuv420p10le",
+				      "color_space": "bt2020nc",
+				      "color_transfer": "smpte2084",
+				      "color_primaries": "bt2020",
+				      "side_data_list": [
+				        { "side_data_type": "Mastering display metadata" },
+				        { "side_data_type": "DOVI configuration record" }
+				      ]
+				    }
+				  ]
+				}
+				""";
+		ProcessExecutor stubExecutor = (command, timeout) ->
+				new ProcessExecutor.ProcessResult(0, hdrDolbyJson, "", false, false);
+		FfmpegProperties props = new FfmpegProperties("ffmpeg", "ffprobe", "cache", 15, 60, 4, 20, 30);
+		MediaProbeService service = new MediaProbeService(props, stubExecutor, JsonMapper.builder().build());
+
+		MediaProbeInfo info = service.probe(sampleAsset());
+
+		assertThat(info.isHdr()).isTrue();
+		assertThat(info.dolbyVision()).isTrue();
+		assertThat(info.colorTransfer()).isEqualTo("smpte2084");
+		assertThat(info.colorPrimaries()).isEqualTo("bt2020");
+		assertThat(info.colorSpace()).isEqualTo("bt2020nc");
 	}
 
 	private MediaAsset sampleAsset() {

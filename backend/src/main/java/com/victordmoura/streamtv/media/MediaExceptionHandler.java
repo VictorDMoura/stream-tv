@@ -1,6 +1,7 @@
 package com.victordmoura.streamtv.media;
 
 import com.victordmoura.streamtv.hls.AudioTrackNotFoundException;
+import com.victordmoura.streamtv.hls.HlsSeekSupersededException;
 import com.victordmoura.streamtv.hls.HlsSegmentNotFoundException;
 import com.victordmoura.streamtv.hls.HlsUnavailableException;
 import com.victordmoura.streamtv.monitoring.MonitoringAccessDeniedException;
@@ -61,6 +62,16 @@ public class MediaExceptionHandler extends ResponseEntityExceptionHandler {
 		);
 		problem.setTitle("HLS Segment Not Found");
 		problem.setProperty("code", "HLS_SEGMENT_NOT_FOUND");
+		return problem;
+	}
+
+	@ExceptionHandler(HlsSeekSupersededException.class)
+	public ProblemDetail handleHlsSeekSuperseded(HlsSeekSupersededException ex) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+				HttpStatus.CONFLICT, ex.getMessage()
+		);
+		problem.setTitle("HLS Seek Superseded");
+		problem.setProperty("code", "HLS_SEEK_SUPERSEDED");
 		return problem;
 	}
 

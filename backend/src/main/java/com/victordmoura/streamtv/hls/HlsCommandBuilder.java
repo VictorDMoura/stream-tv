@@ -7,10 +7,11 @@ import java.util.Locale;
 
 import com.victordmoura.streamtv.config.FfmpegProperties;
 import com.victordmoura.streamtv.config.TranscodeProperties;
+import com.victordmoura.streamtv.media.HdrToneMapDetector;
+import com.victordmoura.streamtv.media.HdrToneMapPlan;
+import com.victordmoura.streamtv.media.MediaProbeInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-
-import com.victordmoura.streamtv.media.MediaProbeInfo;
 
 @Component
 public class HlsCommandBuilder {
@@ -20,20 +21,41 @@ public class HlsCommandBuilder {
 	private final FfmpegProperties properties;
 	private final TranscodeProperties transcodeProperties;
 	private final VideoEncoderDetector encoderDetector;
+	private final HdrToneMapDetector toneMapDetector;
 
 	@Autowired
 	public HlsCommandBuilder(
 			FfmpegProperties properties,
 			TranscodeProperties transcodeProperties,
-			VideoEncoderDetector encoderDetector
+			VideoEncoderDetector encoderDetector,
+			HdrToneMapDetector toneMapDetector
 	) {
 		this.properties = properties;
 		this.transcodeProperties = transcodeProperties;
 		this.encoderDetector = encoderDetector;
+		this.toneMapDetector = toneMapDetector;
+	}
+
+	HlsCommandBuilder(
+			FfmpegProperties properties,
+			TranscodeProperties transcodeProperties,
+			VideoEncoderDetector encoderDetector
+	) {
+		this(
+				properties,
+				transcodeProperties,
+				encoderDetector,
+				HdrToneMapDetector.fixed(HdrToneMapPlan.zscale())
+		);
 	}
 
 	HlsCommandBuilder(FfmpegProperties properties) {
-		this(properties, TranscodeProperties.defaults(), fixedCpuDetector(properties));
+		this(
+				properties,
+				TranscodeProperties.defaults(),
+				fixedCpuDetector(properties),
+				HdrToneMapDetector.fixed(HdrToneMapPlan.zscale())
+		);
 	}
 
 	private static VideoEncoderDetector fixedCpuDetector(FfmpegProperties properties) {
@@ -65,6 +87,7 @@ public class HlsCommandBuilder {
 	) {
 		boolean remux = canRemuxVideoDirectly(probeInfo);
 		VideoEncoder encoder = remux ? VideoEncoder.LIBX264 : encoderDetector.resolveEncoder();
+		HdrToneMapPlan toneMapPlan = resolveToneMapPlan(remux, probeInfo, encoder);
 		int segmentSeconds = properties.hlsSegmentSeconds();
 		long startSeconds = Math.max(0L, (long) startSegment * segmentSeconds);
 
@@ -76,7 +99,7 @@ public class HlsCommandBuilder {
 		command.add("-y");
 
 		if (!remux) {
-			appendPreInputTranscodeOptions(command, encoder);
+			appendPreInputTranscodeOptions(command, encoder, toneMapPlan);
 		}
 		if (startSeconds > 0L) {
 			command.add("-ss");
@@ -102,7 +125,7 @@ public class HlsCommandBuilder {
 			command.add("copy");
 		}
 		else {
-			appendVideoEncodeOptions(command, encoder, segmentSeconds);
+			appendVideoEncodeOptions(command, encoder, segmentSeconds, probeInfo, toneMapPlan);
 		}
 
 		command.add("-c:a");
@@ -146,7 +169,27 @@ public class HlsCommandBuilder {
 		return List.copyOf(command);
 	}
 
-	private void appendPreInputTranscodeOptions(List<String> command, VideoEncoder encoder) {
+	private HdrToneMapPlan resolveToneMapPlan(
+			boolean remux,
+			MediaProbeInfo probeInfo,
+			VideoEncoder encoder
+	) {
+		if (remux || probeInfo == null || !probeInfo.isHdr()) {
+			return HdrToneMapPlan.none();
+		}
+		if (encoder == VideoEncoder.VAAPI) {
+			return toneMapDetector.resolveSoftwarePlan();
+		}
+		return toneMapDetector.resolvePlan();
+	}
+
+	private void appendPreInputTranscodeOptions(
+			List<String> command,
+			VideoEncoder encoder,
+			HdrToneMapPlan toneMapPlan
+	) {
+		HdrToneMapDetector.appendPreInputOptions(command, toneMapPlan);
+
 		if (encoder == VideoEncoder.NVENC) {
 			command.add("-hwaccel");
 			command.add("auto");
@@ -173,9 +216,20 @@ public class HlsCommandBuilder {
 	private void appendVideoEncodeOptions(
 			List<String> command,
 			VideoEncoder encoder,
-			int segmentSeconds
+			int segmentSeconds,
+			MediaProbeInfo probeInfo,
+			HdrToneMapPlan toneMapPlan
 	) {
 		String keyframeExpr = "expr:gte(t,n_forced*" + segmentSeconds + ")";
+		boolean toneMapActive = toneMapPlan != null && toneMapPlan.isEnabled();
+		if (toneMapActive && encoder != VideoEncoder.VAAPI) {
+			String hdrFilter = HdrToneMapDetector.buildHlsFilter(toneMapPlan, probeInfo, "yuv420p");
+			if (hdrFilter != null) {
+				command.add("-vf");
+				command.add(hdrFilter);
+			}
+		}
+
 		switch (encoder) {
 			case NVENC -> {
 				command.add("-c:v");
@@ -186,6 +240,8 @@ public class HlsCommandBuilder {
 				command.add("vbr");
 				command.add("-cq");
 				command.add("23");
+				command.add("-b:v");
+				command.add("0");
 				command.add("-forced-idr");
 				command.add("1");
 				command.add("-no-scenecut");
@@ -226,8 +282,17 @@ public class HlsCommandBuilder {
 				command.add(keyframeExpr);
 			}
 			case VAAPI -> {
+				String vaapiFilter = "format=nv12,hwupload";
+				if (toneMapActive) {
+					String hdrFilter = HdrToneMapDetector.buildHlsFilter(
+							toneMapPlan, probeInfo, "nv12"
+					);
+					if (hdrFilter != null) {
+						vaapiFilter = hdrFilter + ",hwupload";
+					}
+				}
 				command.add("-vf");
-				command.add("format=nv12,hwupload");
+				command.add(vaapiFilter);
 				command.add("-c:v");
 				command.add("h264_vaapi");
 				command.add("-qp");
@@ -252,10 +317,36 @@ public class HlsCommandBuilder {
 				command.add("0");
 			}
 		}
+
+		appendBitrateCapOptions(command);
+
+		if (toneMapActive) {
+			command.add("-colorspace");
+			command.add("bt709");
+			command.add("-color_primaries");
+			command.add("bt709");
+			command.add("-color_trc");
+			command.add("bt709");
+			command.add("-color_range");
+			command.add("tv");
+		}
+	}
+
+	private void appendBitrateCapOptions(List<String> command) {
+		int maxBitrateMbps = transcodeProperties.maxBitrateMbps();
+		if (maxBitrateMbps > 0) {
+			command.add("-maxrate");
+			command.add(maxBitrateMbps + "M");
+			command.add("-bufsize");
+			command.add((maxBitrateMbps * 2) + "M");
+		}
 	}
 
 	public boolean canRemuxVideoDirectly(MediaProbeInfo probeInfo) {
 		if (probeInfo == null || probeInfo.videoCodec() == null) {
+			return false;
+		}
+		if (probeInfo.isHdr()) {
 			return false;
 		}
 		String codec = probeInfo.videoCodec().toLowerCase(Locale.ROOT);

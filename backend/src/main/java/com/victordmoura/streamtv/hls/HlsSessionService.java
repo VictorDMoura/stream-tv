@@ -219,6 +219,7 @@ public class HlsSessionService {
 				: 0;
 		Path warmupSegment = sessionDir.resolve(segmentFileName(targetSegment));
 		boolean needWarmup = false;
+		ManagedSession activeSession = null;
 
 		Object lock = locks.computeIfAbsent(key, ignored -> new Object());
 		synchronized (lock) {
@@ -227,16 +228,13 @@ public class HlsSessionService {
 			if (existing != null) {
 				existing.touch();
 			}
-			boolean covered = existing != null
-					&& existing.isRunning()
-					&& targetSegment >= existing.startSegment()
-					&& targetSegment <= findFrontierSegment(sessionDir, existing.startSegment())
-							+ SEEK_LOOKAHEAD_SEGMENTS;
+			boolean covered = isSegmentCoveredBy(sessionDir, existing, targetSegment);
 			if (!isReadySegmentFile(warmupSegment) && !covered) {
 				if (existing != null) {
+					existing.markSuperseded();
 					existing.stop();
 				}
-				startFfmpegSession(
+				activeSession = startFfmpegSession(
 						key,
 						asset,
 						probeInfo,
@@ -246,12 +244,21 @@ public class HlsSessionService {
 						VOD_INTERNAL_PLAYLIST,
 						false
 				);
+				lock.notifyAll();
 				needWarmup = true;
 			}
 		}
 
 		if (needWarmup) {
-			waitForSegmentFile(key, warmupSegment, segmentFileName(targetSegment));
+			waitForSegmentFile(
+					key,
+					lock,
+					sessionDir,
+					warmupSegment,
+					targetSegment,
+					segmentFileName(targetSegment),
+					activeSession
+			);
 		}
 
 		String manifest = buildSyntheticVodPlaylist(
@@ -271,6 +278,7 @@ public class HlsSessionService {
 	) {
 		Path targetSegment = sessionDir.resolve(segmentName);
 		Object lock = locks.computeIfAbsent(key, ignored -> new Object());
+		ManagedSession activeSession;
 		synchronized (lock) {
 			if (isReadySegmentFile(targetSegment)) {
 				return;
@@ -280,14 +288,15 @@ public class HlsSessionService {
 			boolean coveredByRunning = false;
 			if (existing != null && existing.isRunning()) {
 				existing.touch();
-				int startSeg = existing.startSegment();
-				int frontier = findFrontierSegment(sessionDir, startSeg);
-				coveredByRunning = segmentIndex >= startSeg
-						&& segmentIndex <= frontier + SEEK_LOOKAHEAD_SEGMENTS;
+				coveredByRunning = isSegmentCoveredBy(sessionDir, existing, segmentIndex);
 			}
 
-			if (!coveredByRunning) {
+			if (coveredByRunning) {
+				activeSession = existing;
+			}
+			else {
 				if (existing != null) {
+					existing.markSuperseded();
 					existing.stop();
 				}
 				stopOtherAudioSessionsForMedia(asset.item().id(), audioIndex);
@@ -297,7 +306,7 @@ public class HlsSessionService {
 						audioIndex,
 						segmentIndex
 				);
-				startFfmpegSession(
+				activeSession = startFfmpegSession(
 						key,
 						asset,
 						probeInfo,
@@ -307,10 +316,22 @@ public class HlsSessionService {
 						VOD_INTERNAL_PLAYLIST,
 						false
 				);
+				lock.notifyAll();
 			}
 		}
 
-		waitForSegmentFile(key, targetSegment, segmentName);
+		waitForSegmentFile(
+				key, lock, sessionDir, targetSegment, segmentIndex, segmentName, activeSession
+		);
+	}
+
+	private boolean isSegmentCoveredBy(Path sessionDir, ManagedSession session, int segmentIndex) {
+		if (session == null || !session.isRunning()) {
+			return false;
+		}
+		int startSeg = session.startSegment();
+		int frontier = findFrontierSegment(sessionDir, startSeg);
+		return segmentIndex >= startSeg && segmentIndex <= frontier + SEEK_LOOKAHEAD_SEGMENTS;
 	}
 
 	private int findFrontierSegment(Path sessionDir, int startSegment) {
@@ -406,7 +427,7 @@ public class HlsSessionService {
 		}
 	}
 
-	private void startFfmpegSession(
+	private ManagedSession startFfmpegSession(
 			SessionKey key,
 			MediaAsset asset,
 			MediaProbeInfo probeInfo,
@@ -430,10 +451,11 @@ public class HlsSessionService {
 					playlistFileName
 			);
 			HlsProcessLauncher.HlsProcessHandle handle = processLauncher.start(command);
-			sessions.put(
-					key,
-					ManagedSession.running(sessionDir, asset.item().title(), startSegment, handle)
+			ManagedSession created = ManagedSession.running(
+					sessionDir, asset.item().title(), startSegment, handle
 			);
+			sessions.put(key, created);
+			return created;
 		}
 		catch (IOException ex) {
 			log.warn(
@@ -482,25 +504,96 @@ public class HlsSessionService {
 		throw new HlsUnavailableException("Timed out waiting for HLS playlist generation");
 	}
 
-	private void waitForSegmentFile(SessionKey key, Path segmentPath, String segmentName) {
+	private void waitForSegmentFile(
+			SessionKey key,
+			Object lock,
+			Path sessionDir,
+			Path segmentPath,
+			int segmentIndex,
+			String segmentName,
+			ManagedSession initialSession
+	) {
 		long deadline = System.nanoTime()
 				+ Duration.ofSeconds(properties.hlsStartupTimeoutSeconds()).toNanos();
+		ManagedSession tracked = initialSession;
 
 		while (System.nanoTime() < deadline) {
 			if (isReadySegmentFile(segmentPath)) {
 				return;
 			}
-			ManagedSession session = sessions.get(key);
-			if (session != null && !session.isRunning()) {
+
+			ManagedSession current = sessions.get(key);
+			if (current == null || current != tracked || current.isSuperseded()) {
+				synchronized (lock) {
+					if (isReadySegmentFile(segmentPath)) {
+						return;
+					}
+					current = sessions.get(key);
+					if (current != null
+							&& !current.isSuperseded()
+							&& isSegmentCoveredBy(
+									sessionDir, current, segmentIndex
+							)) {
+						tracked = current;
+					}
+					else {
+						throw new HlsSeekSupersededException(segmentName);
+					}
+				}
+			}
+
+			if (!tracked.isRunning()) {
 				if (isReadySegmentFile(segmentPath)) {
 					return;
 				}
+				synchronized (lock) {
+					if (isReadySegmentFile(segmentPath)) {
+						return;
+					}
+					ManagedSession latest = sessions.get(key);
+					if (tracked.isSuperseded() || (latest != null && latest != tracked)) {
+						if (latest != null
+								&& !latest.isSuperseded()
+								&& isSegmentCoveredBy(
+										sessionDir, latest, segmentIndex
+								)) {
+							tracked = latest;
+							continue;
+						}
+						throw new HlsSeekSupersededException(segmentName);
+					}
+				}
 				throw new HlsSegmentNotFoundException(segmentName);
 			}
-			sleepPoll();
+
+			waitPoll(key, lock, tracked, deadline);
 		}
 
+		if (isReadySegmentFile(segmentPath)) {
+			return;
+		}
 		throw new HlsUnavailableException("Timed out waiting for HLS segment " + segmentName);
+	}
+
+	private void waitPoll(SessionKey key, Object lock, ManagedSession tracked, long deadlineNanos) {
+		long remainingMs = (deadlineNanos - System.nanoTime()) / 1_000_000L;
+		if (remainingMs <= 0L) {
+			return;
+		}
+		long sleepMs = Math.min(POLL_INTERVAL_MS, remainingMs);
+		synchronized (lock) {
+			ManagedSession current = sessions.get(key);
+			if (current != tracked || tracked.isSuperseded() || !tracked.isRunning()) {
+				return;
+			}
+			try {
+				lock.wait(sleepMs);
+			}
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				throw new HlsUnavailableException("Interrupted while waiting for HLS output");
+			}
+		}
 	}
 
 	private void sleepPoll() {
@@ -522,7 +615,14 @@ public class HlsSessionService {
 						key.audioIndex(),
 						mediaId
 				);
+				session.markSuperseded();
 				session.stop();
+				Object otherLock = locks.get(key);
+				if (otherLock != null) {
+					synchronized (otherLock) {
+						otherLock.notifyAll();
+					}
+				}
 			}
 		});
 	}
@@ -622,6 +722,7 @@ public class HlsSessionService {
 		private final int startSegment;
 		private final HlsProcessLauncher.HlsProcessHandle handle;
 		private final AtomicReference<Instant> lastAccessed;
+		private volatile boolean superseded;
 
 		private ManagedSession(
 				Path sessionDir,
@@ -671,6 +772,14 @@ public class HlsSessionService {
 
 		private void touch() {
 			lastAccessed.set(Instant.now());
+		}
+
+		private void markSuperseded() {
+			this.superseded = true;
+		}
+
+		private boolean isSuperseded() {
+			return superseded;
 		}
 
 		private void stop() {

@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -13,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.victordmoura.streamtv.config.FfmpegProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -22,14 +24,26 @@ public class PreviewFrameService {
 
 	private static final Logger log = LoggerFactory.getLogger(PreviewFrameService.class);
 	private static final Duration EXTRACT_TIMEOUT = Duration.ofSeconds(15);
+	private static final int PREVIEW_WIDTH = 960;
 
 	private final FfmpegProperties properties;
 	private final ProcessExecutor processExecutor;
+	private final HdrToneMapDetector toneMapDetector;
 	private final Map<String, Object> locks = new ConcurrentHashMap<>();
 
-	public PreviewFrameService(FfmpegProperties properties, ProcessExecutor processExecutor) {
+	@Autowired
+	public PreviewFrameService(
+			FfmpegProperties properties,
+			ProcessExecutor processExecutor,
+			HdrToneMapDetector toneMapDetector
+	) {
 		this.properties = properties;
 		this.processExecutor = processExecutor;
+		this.toneMapDetector = toneMapDetector;
+	}
+
+	PreviewFrameService(FfmpegProperties properties, ProcessExecutor processExecutor) {
+		this(properties, processExecutor, HdrToneMapDetector.fixed(HdrToneMapPlan.zscale()));
 	}
 
 	public Resource resolvePreviewFrame(MediaAsset asset, MediaProbeInfo probeInfo) {
@@ -66,19 +80,29 @@ public class PreviewFrameService {
 
 		long seekSeconds = computePreviewOffsetSeconds(probeInfo);
 		Path tempTarget = target.resolveSibling(target.getFileName() + ".tmp");
-		List<String> command = List.of(
-				properties.ffmpegPath(),
-				"-hide_banner",
-				"-loglevel", "error",
-				"-y",
-				"-ss", String.valueOf(seekSeconds),
-				"-i", asset.filePath().toString(),
-				"-frames:v", "1",
-				"-vf", "scale=960:-2",
-				"-q:v", "4",
-				"-f", "image2",
-				tempTarget.toString()
-		);
+		HdrToneMapPlan toneMapPlan = toneMapDetector.resolvePreviewPlan(probeInfo);
+		String filter = HdrToneMapDetector.buildPreviewFilter(toneMapPlan, probeInfo, PREVIEW_WIDTH);
+
+		List<String> command = new ArrayList<>();
+		command.add(properties.ffmpegPath());
+		command.add("-hide_banner");
+		command.add("-loglevel");
+		command.add("error");
+		command.add("-y");
+		HdrToneMapDetector.appendPreInputOptions(command, toneMapPlan);
+		command.add("-ss");
+		command.add(String.valueOf(seekSeconds));
+		command.add("-i");
+		command.add(asset.filePath().toString());
+		command.add("-frames:v");
+		command.add("1");
+		command.add("-vf");
+		command.add(filter);
+		command.add("-q:v");
+		command.add("4");
+		command.add("-f");
+		command.add("image2");
+		command.add(tempTarget.toString());
 
 		ProcessExecutor.ProcessResult result = processExecutor.execute(command, EXTRACT_TIMEOUT);
 		if (!result.isSuccess() || !isReadyFile(tempTarget)) {
