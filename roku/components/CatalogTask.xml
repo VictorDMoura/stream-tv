@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="CatalogTask" extends="Task">
+    <interface>
+        <field id="baseUrl" type="string" />
+        <field id="items" type="array" />
+        <field id="errorMessage" type="string" />
+    </interface>
+    <script type="text/brightscript" uri="CatalogTask.brs" />
+</component>

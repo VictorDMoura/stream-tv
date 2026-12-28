@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MainScene" extends="Scene">
+    <script type="text/brightscript" uri="pkg:/source/config.brs" />
+    <script type="text/brightscript" uri="MainScene.brs" />
+    <children>
+        <Rectangle width="1920" height="1080" color="0x0F172AFF" />
+        <Rectangle translation="[0, 0]" width="1920" height="132" color="0x111827FF" />
+        <Label id="titleLabel" text="StreamTV" translation="[80, 34]" width="900" color="0xF8FAFCFF" font="font:LargeBoldSystemFont" />
+        <Label id="serverLabel" text="Servidor: nao configurado" translation="[1020, 46]" width="820" horizAlign="right" color="0x38BDF8FF" font="font:SmallSystemFont" />
+        <Label id="statusLabel" text="Iniciando..." translation="[80, 90]" width="1760" color="0x94A3B8FF" font="font:SmallSystemFont" />
+        <LabelList id="movieList" translation="[80, 168]" itemSize="[1760, 68]" numRows="11" color="0xE2E8F0FF" focusedColor="0x38BDF8FF" />
+        <Rectangle translation="[0, 1004]" width="1920" height="76" color="0x111827FF" />
+        <Label id="footerLabel" text="OK: assistir  |  *: opcoes e servidor  |  Replay: atualizar  |  Voltar: sair do player" translation="[80, 1026]" width="1760" horizAlign="center" color="0x94A3B8FF" font="font:SmallSystemFont" />
+        <Video id="videoPlayer" translation="[0, 0]" width="1920" height="1080" visible="false" />
+    </children>
+</component>

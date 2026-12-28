@@ -1,0 +1,1088 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>StreamTV — Guia Interativo do Cliente Roku TV</title>
+    <style>
+      :root {
+        --bg: #0f172a;
+        --surface: #1e293b;
+        --surface-2: #111827;
+        --border: #334155;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --accent-dark: #0284c7;
+        --ok: #34d399;
+        --warn: #fbbf24;
+        --err: #f87171;
+        --radius: 12px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.55;
+      }
+
+      .container {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 24px 20px 64px;
+      }
+
+      header {
+        background: linear-gradient(135deg, #0f172a 0%, #172554 100%);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 24px;
+        margin-bottom: 24px;
+      }
+
+      header h1 {
+        margin: 0 0 8px;
+        font-size: 1.75rem;
+        letter-spacing: -0.02em;
+      }
+
+      header p {
+        margin: 0;
+        color: var(--muted);
+      }
+
+      .progress-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 18px;
+        flex-wrap: wrap;
+      }
+
+      .progress-track {
+        flex: 1 1 260px;
+        height: 10px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, var(--accent-dark), var(--accent));
+        transition: width 0.25s ease;
+      }
+
+      .progress-label {
+        font-size: 0.9rem;
+        color: var(--accent);
+        font-weight: 600;
+        min-width: 150px;
+      }
+
+      section.card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 22px;
+        margin-bottom: 20px;
+      }
+
+      .step-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+        flex-wrap: wrap;
+      }
+
+      .step-head h2 {
+        margin: 0;
+        font-size: 1.25rem;
+      }
+
+      .step-badge {
+        display: inline-block;
+        background: rgba(56, 189, 248, 0.16);
+        color: var(--accent);
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        font-size: 0.78rem;
+        font-weight: 700;
+        padding: 2px 9px;
+        border-radius: 999px;
+        margin-right: 8px;
+        vertical-align: middle;
+      }
+
+      .check-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        padding: 6px 12px;
+        border-radius: 999px;
+        cursor: pointer;
+        font-size: 0.88rem;
+        user-select: none;
+      }
+
+      .check-pill input {
+        accent-color: var(--ok);
+        width: 16px;
+        height: 16px;
+        cursor: pointer;
+      }
+
+      .notice {
+        background: rgba(56, 189, 248, 0.08);
+        border: 1px solid rgba(56, 189, 248, 0.3);
+        border-left: 4px solid var(--accent);
+        border-radius: 8px;
+        padding: 12px 14px;
+        font-size: 0.92rem;
+        color: #e2e8f0;
+        margin: 12px 0;
+      }
+
+      .notice.warn {
+        background: rgba(251, 191, 36, 0.08);
+        border-color: rgba(251, 191, 36, 0.35);
+        border-left-color: var(--warn);
+      }
+
+      .keys-sequence {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 16px 0;
+      }
+
+      .remote-key {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+        min-width: 78px;
+        text-align: center;
+        font-weight: 600;
+        font-size: 0.88rem;
+        transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+      }
+
+      .remote-key small {
+        display: block;
+        color: var(--muted);
+        font-weight: 400;
+        font-size: 0.72rem;
+      }
+
+      .remote-key.active {
+        background: var(--accent-dark);
+        border-color: var(--accent);
+        color: #fff;
+        transform: translateY(-2px) scale(1.04);
+      }
+
+      .remote-key.active small {
+        color: #e0f2fe;
+      }
+
+      .remote-key.done {
+        border-color: var(--ok);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+        margin-top: 12px;
+      }
+
+      label.field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 0.9rem;
+        color: #e2e8f0;
+      }
+
+      label.field span.hint {
+        color: var(--muted);
+        font-size: 0.78rem;
+      }
+
+      input[type='text'],
+      input[type='password'],
+      select {
+        background: var(--surface-2);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-size: 0.95rem;
+        width: 100%;
+      }
+
+      input:focus,
+      select:focus,
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .input-row {
+        display: flex;
+        gap: 8px;
+      }
+
+      .btn {
+        background: var(--accent-dark);
+        color: #fff;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        padding: 9px 14px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s ease;
+        white-space: nowrap;
+      }
+
+      .btn:hover {
+        background: #0369a1;
+      }
+
+      .btn.secondary {
+        background: var(--surface-2);
+        color: var(--text);
+        border-color: var(--border);
+      }
+
+      .btn.secondary:hover {
+        border-color: var(--accent);
+      }
+
+      .btn.small {
+        padding: 6px 10px;
+        font-size: 0.8rem;
+      }
+
+      .controls-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        margin-top: 14px;
+      }
+
+      .toggle-check {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.88rem;
+        color: #cbd5e1;
+        cursor: pointer;
+      }
+
+      .toggle-check input {
+        accent-color: var(--warn);
+        width: 16px;
+        height: 16px;
+      }
+
+      .code-block {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        margin-top: 10px;
+        overflow: hidden;
+      }
+
+      .code-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+
+      pre {
+        margin: 0;
+        padding: 12px 14px;
+        overflow-x: auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.86rem;
+        color: #e2e8f0;
+      }
+
+      .os-tabs {
+        display: inline-flex;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow: hidden;
+        background: var(--surface-2);
+      }
+
+      .os-tabs button {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        padding: 7px 14px;
+        cursor: pointer;
+        font-size: 0.86rem;
+        font-weight: 600;
+      }
+
+      .os-tabs button.active {
+        background: var(--accent-dark);
+        color: #fff;
+      }
+
+      .status-box {
+        margin-top: 12px;
+        padding: 10px 14px;
+        border-radius: 8px;
+        font-size: 0.9rem;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        display: none;
+      }
+
+      .status-box.visible {
+        display: block;
+      }
+
+      .status-box.ok {
+        border-color: var(--ok);
+        color: #a7f3d0;
+      }
+
+      .status-box.err {
+        border-color: var(--err);
+        color: #fecaca;
+      }
+
+      .status-box.pending {
+        border-color: var(--accent);
+        color: #bae6fd;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 10px;
+        font-size: 0.92rem;
+      }
+
+      th,
+      td {
+        text-align: left;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+      }
+
+      th {
+        color: var(--muted);
+        font-size: 0.82rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+
+      kbd {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.82rem;
+        color: var(--accent);
+      }
+
+      details {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 14px;
+        margin-top: 10px;
+      }
+
+      details summary {
+        cursor: pointer;
+        font-weight: 600;
+        color: #f1f5f9;
+      }
+
+      details p {
+        margin: 8px 0 2px;
+        color: #cbd5e1;
+        font-size: 0.9rem;
+      }
+
+      code.inline {
+        background: rgba(15, 23, 42, 0.7);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 1px 6px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.85em;
+      }
+
+      footer {
+        text-align: center;
+        color: var(--muted);
+        font-size: 0.84rem;
+        margin-top: 28px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <h1>StreamTV — Guia Interativo do Cliente Roku TV</h1>
+        <p>
+          Configure credenciais locais, ative o Modo Desenvolvedor na TV, teste a conexão com o
+          backend e instale o app nativo sem alterar nenhum arquivo rastreado pelo Git.
+        </p>
+        <div class="progress-row">
+          <div class="progress-track" aria-label="Progresso da configuracao">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <span class="progress-label" id="progressLabel">0 de 4 concluídos</span>
+          <button type="button" class="btn secondary small" id="resetProgressBtn">
+            Reiniciar progresso
+          </button>
+        </div>
+      </header>
+
+      <section class="card">
+        <div class="step-head">
+          <h2><span class="step-badge">Passo 1</span>Preparar o servidor (Backend)</h2>
+          <label class="check-pill">
+            <input type="checkbox" data-step="step1" />
+            Concluído
+          </label>
+        </div>
+        <p>
+          O cliente Roku consome o mesmo backend Spring Boot usado pelo frontend LG webOS. Antes de
+          continuar, defina a pasta de mídia em <code class="inline">STREAMTV_MEDIA_DIRS</code>,
+          confirme que o <strong>FFmpeg / ffprobe</strong> está instalado no computador e libere a
+          porta TCP <code class="inline">8080</code> no firewall para a rede local.
+        </p>
+        <div class="code-block">
+          <div class="code-header">
+            <span>Iniciar o backend</span>
+            <button type="button" class="btn secondary small" data-copy-target="cmdBackend">
+              Copiar
+            </button>
+          </div>
+          <pre id="cmdBackend"></pre>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span id="firewallLabel">Liberar porta 8080 no firewall (se a TV não conectar)</span>
+            <button type="button" class="btn secondary small" data-copy-target="cmdFirewall">
+              Copiar
+            </button>
+          </div>
+          <pre id="cmdFirewall"></pre>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="step-head">
+          <h2><span class="step-badge">Passo 2</span>Ativar Modo Desenvolvedor na Roku TV</h2>
+          <label class="check-pill">
+            <input type="checkbox" data-step="step2" />
+            Concluído
+          </label>
+        </div>
+        <p>
+          Com a Roku TV na tela inicial e na mesma rede Wi-Fi/cabo do computador, pressione a
+          sequência abaixo no controle remoto:
+        </p>
+        <div class="keys-sequence" id="keysSequence" aria-label="Sequencia do controle remoto"></div>
+        <div class="controls-row">
+          <button type="button" class="btn" id="simulateSeqBtn">Simular sequência</button>
+          <span id="seqStatus" style="color: var(--muted); font-size: 0.9rem">
+            Pressione no controle da TV em ritmo contínuo.
+          </span>
+        </div>
+        <div class="notice">
+          Na tela que abrir, escolha <strong>Enable installer and restart</strong>, aceite os
+          termos, defina uma senha para o usuário <code class="inline">rokudev</code> e anote o
+          <strong>endereço IP da TV</strong> exibido após reiniciar.
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="step-head">
+          <h2><span class="step-badge">Passo 3</span>Configurar credenciais e gerar comandos</h2>
+          <label class="check-pill">
+            <input type="checkbox" data-step="step3" />
+            Concluído
+          </label>
+        </div>
+        <div class="notice warn">
+          <strong>Privacidade:</strong> esta página roda 100% no seu navegador. Nenhum IP ou senha é
+          enviado para servidores externos nem salvo no repositório. A senha só entra no texto
+          copiado/baixado se você marcar explicitamente a opção abaixo.
+        </div>
+
+        <div class="grid">
+          <label class="field">
+            ROKU_HOST (IP ou hostname da TV)
+            <input type="text" id="rokuHost" placeholder="192.168.1.50" autocomplete="off" />
+            <span class="hint">Sem http:// e sem barra no final.</span>
+          </label>
+
+          <label class="field">
+            ROKU_USER (usuário dev)
+            <input type="text" id="rokuUser" value="rokudev" autocomplete="off" />
+            <span class="hint">O padrão das TVs Roku é rokudev.</span>
+          </label>
+
+          <label class="field">
+            ROKU_PASS (senha dev da TV)
+            <div class="input-row">
+              <input
+                type="password"
+                id="rokuPass"
+                placeholder="Digite localmente (opcional)"
+                autocomplete="off"
+              />
+              <button type="button" class="btn secondary small" id="togglePassBtn">Mostrar</button>
+            </div>
+            <span class="hint">Deixada fora dos comandos copiados por padrão.</span>
+          </label>
+
+          <label class="field">
+            STREAMTV_SERVER_URL (URL do backend)
+            <input
+              type="text"
+              id="serverUrl"
+              placeholder="http://192.168.1.100:8080"
+              autocomplete="off"
+            />
+            <span class="hint">Opcional: também pode ser configurada direto na TV.</span>
+          </label>
+        </div>
+
+        <div class="controls-row" style="justify-content: space-between">
+          <label class="toggle-check">
+            <input type="checkbox" id="includePassCheck" />
+            Incluir senha nos comandos/arquivo copiado
+          </label>
+
+          <div class="os-tabs" role="tablist" aria-label="Sistema operacional">
+            <button type="button" class="active" data-os="windows" role="tab" aria-selected="true">
+              Windows PowerShell
+            </button>
+            <button type="button" data-os="unix" role="tab" aria-selected="false">
+              macOS e Linux
+            </button>
+          </div>
+        </div>
+
+        <div class="controls-row">
+          <button type="button" class="btn" id="testBackendBtn">
+            Testar conexão com o backend
+          </button>
+          <button type="button" class="btn secondary" id="downloadEnvBtn">Baixar roku/.env</button>
+        </div>
+        <div id="downloadEnvHint" class="status-box" role="status" aria-live="polite"></div>
+        <div id="backendStatus" class="status-box" role="status" aria-live="polite"></div>
+
+        <div class="code-block">
+          <div class="code-header">
+            <span>Preview de <code>roku/.env</code></span>
+            <button type="button" class="btn secondary small" data-copy-target="envPreview">
+              Copiar .env
+            </button>
+          </div>
+          <pre id="envPreview"></pre>
+        </div>
+
+        <div class="code-block">
+          <div class="code-header">
+            <span>Wizard interativo no terminal (recomendado)</span>
+            <button type="button" class="btn secondary small" data-copy-target="cmdSetup">
+              Copiar
+            </button>
+          </div>
+          <pre id="cmdSetup"></pre>
+        </div>
+
+        <div class="code-block">
+          <div class="code-header">
+            <span>Instalar / atualizar na Roku TV (após criar roku/.env)</span>
+            <button type="button" class="btn secondary small" data-copy-target="cmdDeploy">
+              Copiar
+            </button>
+          </div>
+          <pre id="cmdDeploy"></pre>
+        </div>
+
+        <div class="code-block">
+          <div class="code-header">
+            <span>Abrir o app diretamente na TV (ECP)</span>
+            <button type="button" class="btn secondary small" data-copy-target="cmdLaunch">
+              Copiar
+            </button>
+          </div>
+          <pre id="cmdLaunch"></pre>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="step-head">
+          <h2><span class="step-badge">Passo 4</span>Navegação no controle remoto da TV</h2>
+          <label class="check-pill">
+            <input type="checkbox" data-step="step4" />
+            Concluído
+          </label>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Tecla</th>
+              <th>Ação no StreamTV</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><kbd>OK</kbd></td>
+              <td>
+                Abre o título selecionado. Se o backend retornar 2 ou mais faixas de áudio em
+                <code class="inline">GET /api/media/{id}</code>, exibe um diálogo para escolher qual
+                faixa reproduzir.
+              </td>
+            </tr>
+            <tr>
+              <td><kbd>*</kbd> (Opções)</td>
+              <td>
+                Abre o menu rápido com <strong>Atualizar catálogo</strong> e
+                <strong>Configurar servidor</strong> (salvo na memória da TV via
+                <code class="inline">roRegistrySection</code>).
+              </td>
+            </tr>
+            <tr>
+              <td><kbd>Replay</kbd></td>
+              <td>Recarrega imediatamente o catálogo de filmes do backend.</td>
+            </tr>
+            <tr>
+              <td><kbd>Voltar</kbd></td>
+              <td>Fecha o player e retorna ao catálogo, ou cancela diálogos abertos.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <div class="step-head">
+          <h2>Solução de problemas</h2>
+        </div>
+
+        <details>
+          <summary>A TV mostra "Tempo esgotado" ou não carrega o catálogo</summary>
+          <p>
+            Verifique se o PC e a TV estão na mesma rede local, se o backend está rodando na porta
+            <code class="inline">8080</code> e se o firewall do sistema permite conexões de entrada
+            nessa porta. No botão <strong>Testar conexão com o backend</strong> acima você confirma
+            se o endpoint <code class="inline">/api/media</code> responde.
+          </p>
+        </details>
+
+        <details>
+          <summary>O IP do computador mudou (DHCP) e o app parou de conectar</summary>
+          <p>
+            Você não precisa reinstalar o app na TV. Pressione <kbd>*</kbd> no controle remoto,
+            escolha <strong>Configurar servidor</strong> e informe a nova URL (ex.:
+            <code class="inline">http://192.168.1.100:8080</code>). Para evitar trocas futuras,
+            reserve o IP do PC no roteador.
+          </p>
+        </details>
+
+        <details>
+          <summary>Erro de "página em branco" ou pacote inválido com Compress-Archive no Windows</summary>
+          <p>
+            O <code class="inline">Compress-Archive</code> do PowerShell 5.1 gera arquivos
+            <code class="inline">.zip</code> com separador <code class="inline">\</code>, que a
+            Roku rejeita. Use sempre <code class="inline">npm run roku:package</code> ou
+            <code class="inline">npm run roku:deploy</code>: o empacotador Node.js interno grava
+            caminhos POSIX (<code class="inline">/</code>) em qualquer sistema operacional.
+          </p>
+        </details>
+
+        <details>
+          <summary>mvnw.cmd falha no Windows ao baixar o Maven</summary>
+          <p>
+            Se o proxy ou o PowerShell bloquear o download automático do wrapper Maven, instale o
+            Maven diretamente (ex.: <code class="inline">winget install Apache.Maven</code>) e rode
+            <code class="inline">mvn spring-boot:run</code> dentro de
+            <code class="inline">backend/</code>.
+          </p>
+        </details>
+
+        <details>
+          <summary>Erro HTTP 401 ao executar npm run roku:deploy</summary>
+          <p>
+            Confira se <code class="inline">ROKU_USER</code> é <code class="inline">rokudev</code> e
+            se <code class="inline">ROKU_PASS</code> corresponde à senha definida no Modo
+            Desenvolvedor da TV. Caso tenha esquecido, refaça a sequência do Passo 2 para redefinir.
+          </p>
+        </details>
+
+        <details>
+          <summary>Uso de CPU e espaço em disco durante reprodução HLS</summary>
+          <p>
+            O cliente Roku reproduz sempre via HLS (<code class="inline">/api/media/{id}/hls/{audioIndex}/index.m3u8</code>),
+            usando o FFmpeg do servidor e gravando segmentos temporários em
+            <code class="inline">cache/</code> (limpos após inatividade pelo backend). Para aliviar
+            CPU em arquivos <code class="inline">.mp4</code>, prefira vídeos H.264 + AAC.
+          </p>
+        </details>
+      </section>
+
+      <footer>
+        StreamTV · Guia local e offline (zero dependências externas) · Consulte também
+        <code class="inline">roku/README.md</code>
+      </footer>
+    </div>
+
+    <script>
+      (() => {
+        const STORAGE_KEY = 'streamtv-roku-guide-progress-v1';
+        const REMOTE_SEQUENCE = [
+          { key: 'Home', count: '1/3' },
+          { key: 'Home', count: '2/3' },
+          { key: 'Home', count: '3/3' },
+          { key: 'Cima', count: '1/2' },
+          { key: 'Cima', count: '2/2' },
+          { key: 'Direita', count: '1' },
+          { key: 'Esquerda', count: '2' },
+          { key: 'Direita', count: '3' },
+          { key: 'Esquerda', count: '4' },
+          { key: 'Direita', count: '5' },
+        ];
+
+        const state = {
+          os: 'windows',
+          simTimer: null,
+        };
+
+        const elements = {
+          progressFill: document.getElementById('progressFill'),
+          progressLabel: document.getElementById('progressLabel'),
+          resetProgressBtn: document.getElementById('resetProgressBtn'),
+          stepChecks: Array.from(document.querySelectorAll('input[data-step]')),
+          keysSequence: document.getElementById('keysSequence'),
+          simulateSeqBtn: document.getElementById('simulateSeqBtn'),
+          seqStatus: document.getElementById('seqStatus'),
+          rokuHost: document.getElementById('rokuHost'),
+          rokuUser: document.getElementById('rokuUser'),
+          rokuPass: document.getElementById('rokuPass'),
+          serverUrl: document.getElementById('serverUrl'),
+          togglePassBtn: document.getElementById('togglePassBtn'),
+          includePassCheck: document.getElementById('includePassCheck'),
+          osButtons: Array.from(document.querySelectorAll('.os-tabs button[data-os]')),
+          testBackendBtn: document.getElementById('testBackendBtn'),
+          downloadEnvBtn: document.getElementById('downloadEnvBtn'),
+          downloadEnvHint: document.getElementById('downloadEnvHint'),
+          backendStatus: document.getElementById('backendStatus'),
+          envPreview: document.getElementById('envPreview'),
+          cmdBackend: document.getElementById('cmdBackend'),
+          cmdFirewall: document.getElementById('cmdFirewall'),
+          firewallLabel: document.getElementById('firewallLabel'),
+          cmdSetup: document.getElementById('cmdSetup'),
+          cmdDeploy: document.getElementById('cmdDeploy'),
+          cmdLaunch: document.getElementById('cmdLaunch'),
+        };
+
+        function loadProgress() {
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            return raw ? JSON.parse(raw) : {};
+          } catch {
+            return {};
+          }
+        }
+
+        function saveProgress(progress) {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+          } catch {
+            // localStorage pode estar indisponivel em modo privado restrito
+          }
+        }
+
+        function updateProgressUI() {
+          const total = elements.stepChecks.length;
+          const done = elements.stepChecks.filter((cb) => cb.checked).length;
+          const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+          elements.progressFill.style.width = `${pct}%`;
+          elements.progressLabel.textContent = `${done} de ${total} concluídos`;
+        }
+
+        const initialProgress = loadProgress();
+        for (const cb of elements.stepChecks) {
+          const stepId = cb.getAttribute('data-step');
+          cb.checked = Boolean(initialProgress[stepId]);
+          cb.addEventListener('change', () => {
+            const current = loadProgress();
+            current[stepId] = cb.checked;
+            saveProgress(current);
+            updateProgressUI();
+          });
+        }
+        updateProgressUI();
+
+        elements.resetProgressBtn.addEventListener('click', () => {
+          for (const cb of elements.stepChecks) {
+            cb.checked = false;
+          }
+          saveProgress({});
+          updateProgressUI();
+        });
+
+        const keyNodes = REMOTE_SEQUENCE.map((step) => {
+          const box = document.createElement('div');
+          box.className = 'remote-key';
+          const main = document.createTextNode(step.key);
+          const sub = document.createElement('small');
+          sub.textContent = step.count;
+          box.appendChild(main);
+          box.appendChild(sub);
+          elements.keysSequence.appendChild(box);
+          return box;
+        });
+
+        elements.simulateSeqBtn.addEventListener('click', () => {
+          if (state.simTimer) {
+            clearInterval(state.simTimer);
+            state.simTimer = null;
+          }
+          for (const node of keyNodes) {
+            node.classList.remove('active', 'done');
+          }
+          let idx = 0;
+          const stepForward = () => {
+            if (idx > 0) {
+              keyNodes[idx - 1].classList.remove('active');
+              keyNodes[idx - 1].classList.add('done');
+            }
+            if (idx >= keyNodes.length) {
+              clearInterval(state.simTimer);
+              state.simTimer = null;
+              elements.seqStatus.textContent = 'Sequência finalizada! A TV deve abrir o Developer Settings.';
+              return;
+            }
+            keyNodes[idx].classList.add('active');
+            elements.seqStatus.textContent = `Passo ${idx + 1}/${keyNodes.length}: aperte ${REMOTE_SEQUENCE[idx].key}`;
+            idx += 1;
+          };
+          stepForward();
+          state.simTimer = setInterval(stepForward, 550);
+        });
+
+        function normalizeUrl(raw) {
+          const trimmed = String(raw || '').trim();
+          if (!trimmed) return '';
+          if (/\s/.test(trimmed)) return '';
+          if (trimmed.includes('://') && !/^https?:\/\//i.test(trimmed)) return '';
+          const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+          try {
+            const parsed = new URL(candidate);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+            return candidate.replace(/\/+$/, '');
+          } catch {
+            return '';
+          }
+        }
+
+        function getValues() {
+          const host = elements.rokuHost.value.trim() || '192.168.1.50';
+          const user = elements.rokuUser.value.trim() || 'rokudev';
+          const rawPass = elements.rokuPass.value;
+          const includePass = elements.includePassCheck.checked;
+          const passValue = includePass && rawPass ? rawPass : '<SUA_SENHA_ROKU>';
+          const serverUrl = normalizeUrl(elements.serverUrl.value) || 'http://192.168.1.100:8080';
+          return { host, user, passValue, serverUrl, includePass };
+        }
+
+        function renderOutputs() {
+          const { host, user, passValue, serverUrl } = getValues();
+
+          elements.envPreview.textContent = [
+            '# Configuracao local do cliente Roku (nao commitar)',
+            `ROKU_HOST=${host}`,
+            `ROKU_USER=${user}`,
+            `ROKU_PASS=${passValue}`,
+            `STREAMTV_SERVER_URL=${serverUrl}`,
+          ].join('\n');
+
+          if (state.os === 'windows') {
+            elements.cmdBackend.textContent = [
+              'cd backend',
+              '$env:STREAMTV_MEDIA_DIRS = "C:\\caminho\\para\\seus\\filmes"',
+              '.\\mvnw.cmd spring-boot:run',
+            ].join('\n');
+            elements.firewallLabel.textContent = 'Liberar porta 8080 no Firewall do Windows (PowerShell como Administrador)';
+            elements.cmdFirewall.textContent =
+              'New-NetFirewallRule -DisplayName "StreamTV Backend (TCP 8080)" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private';
+            elements.cmdLaunch.textContent = `curl.exe -X POST "http://${host}:8060/launch/dev"`;
+          } else {
+            elements.cmdBackend.textContent = [
+              'cd backend',
+              'STREAMTV_MEDIA_DIRS="/caminho/para/seus/filmes" ./mvnw spring-boot:run',
+            ].join('\n');
+            elements.firewallLabel.textContent = 'Liberar porta 8080 no firewall (Linux com UFW)';
+            elements.cmdFirewall.textContent = 'sudo ufw allow 8080/tcp';
+            elements.cmdLaunch.textContent = `curl -X POST "http://${host}:8060/launch/dev"`;
+          }
+
+          elements.cmdSetup.textContent = 'npm run roku:setup';
+          elements.cmdDeploy.textContent = 'npm run roku:deploy';
+        }
+
+        for (const input of [
+          elements.rokuHost,
+          elements.rokuUser,
+          elements.rokuPass,
+          elements.serverUrl,
+          elements.includePassCheck,
+        ]) {
+          input.addEventListener('input', renderOutputs);
+          input.addEventListener('change', renderOutputs);
+        }
+
+        elements.togglePassBtn.addEventListener('click', () => {
+          const hidden = elements.rokuPass.type === 'password';
+          elements.rokuPass.type = hidden ? 'text' : 'password';
+          elements.togglePassBtn.textContent = hidden ? 'Ocultar' : 'Mostrar';
+        });
+
+        for (const btn of elements.osButtons) {
+          btn.addEventListener('click', () => {
+            state.os = btn.getAttribute('data-os');
+            for (const other of elements.osButtons) {
+              const active = other === btn;
+              other.classList.toggle('active', active);
+              other.setAttribute('aria-selected', String(active));
+            }
+            renderOutputs();
+          });
+        }
+
+        async function copyText(text, button) {
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch {
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            document.execCommand('copy');
+            document.body.removeChild(area);
+          }
+          const original = button.textContent;
+          button.textContent = 'Copiado!';
+          setTimeout(() => {
+            button.textContent = original;
+          }, 1500);
+        }
+
+        for (const btn of document.querySelectorAll('button[data-copy-target]')) {
+          btn.addEventListener('click', () => {
+            const targetId = btn.getAttribute('data-copy-target');
+            const target = document.getElementById(targetId);
+            if (target) {
+              copyText(target.textContent, btn);
+            }
+          });
+        }
+
+        elements.downloadEnvBtn.addEventListener('click', () => {
+          const blob = new Blob([`${elements.envPreview.textContent}\n`], {
+            type: 'text/plain;charset=utf-8',
+          });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = '.env';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          elements.downloadEnvHint.className = 'status-box visible pending';
+          elements.downloadEnvHint.textContent =
+            'Arquivo baixado! Mova/renomeie para roku/.env (no Windows, o navegador pode salvar sem o ponto inicial, como "env").';
+        });
+
+        function setBackendStatus(kind, message) {
+          elements.backendStatus.className = `status-box visible ${kind}`;
+          elements.backendStatus.textContent = message;
+        }
+
+        elements.testBackendBtn.addEventListener('click', async () => {
+          const url = normalizeUrl(elements.serverUrl.value);
+          if (!url) {
+            setBackendStatus('err', 'Informe uma URL válida em STREAMTV_SERVER_URL (ex.: http://192.168.1.100:8080).');
+            return;
+          }
+
+          setBackendStatus('pending', `Testando ${url}/api/media ...`);
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 7000);
+
+          try {
+            const response = await fetch(`${url}/api/media`, {
+              method: 'GET',
+              signal: controller.signal,
+            });
+            if (!response.ok) {
+              setBackendStatus('err', `Backend respondeu HTTP ${response.status} em ${url}/api/media.`);
+              return;
+            }
+            const data = await response.json();
+            if (!Array.isArray(data)) {
+              setBackendStatus('err', 'Resposta recebida, mas o JSON não é uma lista de mídias.');
+              return;
+            }
+            setBackendStatus(
+              'ok',
+              `Conexão confirmada! ${data.length} mídia(s) encontrada(s) em ${url}/api/media.`,
+            );
+          } catch (err) {
+            const reason = err && err.name === 'AbortError' ? 'tempo esgotado (7s)' : 'falha de rede ou bloqueio de CORS';
+            setBackendStatus(
+              'err',
+              `Não foi possível acessar ${url}/api/media (${reason}). Confira se o backend está ligado, a porta 8080 liberada no firewall e, se abriu este HTML via file://, lembre que o navegador pode bloquear CORS mesmo com a Roku funcionando.`,
+            );
+          } finally {
+            clearTimeout(timer);
+          }
+        });
+
+        renderOutputs();
+      })();
+    </script>
+  </body>
+</html>
