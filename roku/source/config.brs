@@ -18,36 +18,74 @@ end function
 
 function isValidHostnameChars(hostStr as String) as Boolean
     length = Len(hostStr)
-    if length = 0 then return false
-    if Left(hostStr, 1) = "." or Right(hostStr, 1) = "." then return false
-    if Instr(1, hostStr, "..") > 0 then return false
+    if length = 0 or length > 253 then return false
 
+    labelLength = 0
+    previousWasHyphen = false
     for i = 1 to length
         code = Asc(Mid(hostStr, i, 1))
         isDigit = (code >= 48 and code <= 57)
         isUpper = (code >= 65 and code <= 90)
         isLower = (code >= 97 and code <= 122)
-        isPunct = (code = 45 or code = 46) ' "-" or "."
-        if not (isDigit or isUpper or isLower or isPunct) then return false
+        isHyphen = (code = 45)
+        if code = 46
+            if labelLength = 0 or labelLength > 63 or previousWasHyphen then return false
+            labelLength = 0
+            previousWasHyphen = false
+        else
+            if not (isDigit or isUpper or isLower or isHyphen) then return false
+            if labelLength = 0 and isHyphen then return false
+            labelLength = labelLength + 1
+            if labelLength > 63 then return false
+            previousWasHyphen = isHyphen
+        end if
     end for
 
-    return true
+    return labelLength > 0 and not previousWasHyphen
 end function
 
-function isValidIpv6Chars(ipv6Str as String) as Boolean
-    length = Len(ipv6Str)
-    if length = 0 then return false
+function countIpv6Groups(part as String) as Integer
+    if part = "" then return 0
 
+    groupCount = 1
+    groupLength = 0
+    length = Len(part)
     for i = 1 to length
-        code = Asc(Mid(ipv6Str, i, 1))
+        code = Asc(Mid(part, i, 1))
         isDigit = (code >= 48 and code <= 57)
         isUpperHex = (code >= 65 and code <= 70)
         isLowerHex = (code >= 97 and code <= 102)
-        isColon = (code = 58)
-        if not (isDigit or isUpperHex or isLowerHex or isColon) then return false
+        if code = 58
+            if groupLength = 0 then return -1
+            groupCount = groupCount + 1
+            groupLength = 0
+        else
+            if not (isDigit or isUpperHex or isLowerHex) then return -1
+            groupLength = groupLength + 1
+            if groupLength > 4 then return -1
+        end if
     end for
 
-    return true
+    if groupLength = 0 then return -1
+    return groupCount
+end function
+
+function isValidIpv6Address(ipv6Str as String) as Boolean
+    if ipv6Str = "" or Instr(1, ipv6Str, ":::") > 0 then return false
+
+    compressionIndex = Instr(1, ipv6Str, "::")
+    if compressionIndex = 0
+        return countIpv6Groups(ipv6Str) = 8
+    end if
+
+    leftPart = Left(ipv6Str, compressionIndex - 1)
+    rightPart = Mid(ipv6Str, compressionIndex + 2)
+    if Instr(1, rightPart, "::") > 0 then return false
+
+    leftCount = countIpv6Groups(leftPart)
+    rightCount = countIpv6Groups(rightPart)
+    if leftCount < 0 or rightCount < 0 then return false
+    return leftCount + rightCount < 8
 end function
 
 function normalizeServerUrl(rawUrl as String) as String
@@ -99,7 +137,7 @@ function normalizeServerUrl(rawUrl as String) as String
         if closeIdx <= 2 then return ""
 
         ipv6 = Mid(authority, 2, closeIdx - 2)
-        if not isValidIpv6Chars(ipv6) then return ""
+        if not isValidIpv6Address(ipv6) then return ""
 
         hostPart = Left(authority, closeIdx)
         rest = Mid(authority, closeIdx + 1)

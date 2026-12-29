@@ -119,6 +119,12 @@ const SERVER_URL_VALID_CASES = [
 
 const SERVER_URL_INVALID_CASES = [
   '',
+  'http://-roku.local',
+  'http://roku-.local',
+  `http://${'a'.repeat(64)}.local`,
+  'http://[:::]',
+  'http://[1:2:3:4:5:6:7]',
+  'http://[1:2:3:4:5:6:7:8:9]',
   'ftp://192.168.1.100:21',
   'http://192.168.1.100:8080"',
   'http://192.168.1.100:8080 extra',
@@ -430,7 +436,18 @@ test('auditoria estatica dos arquivos BrightScript e SceneGraph', () => {
   );
 
   const configBrs = fs.readFileSync(path.join(rokuDir, 'source', 'config.brs'), 'utf8');
-  for (const token of ['"@"', '"?"', '"#"', '"/"', '65535']) {
+  for (const token of [
+    '"@"',
+    '"?"',
+    '"#"',
+    '"/"',
+    '65535',
+    'labelLength > 63',
+    'previousWasHyphen',
+    'function isValidIpv6Address',
+    'countIpv6Groups',
+    '":::"',
+  ]) {
     assert.ok(
       configBrs.includes(token),
       `source/config.brs deve validar ${token} em normalizeServerUrl()`,

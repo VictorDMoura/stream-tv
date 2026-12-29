@@ -131,6 +131,19 @@ function isValidPort(portStr) {
   return Number.isInteger(port) && port >= 1 && port <= 65535;
 }
 
+function isValidHostname(hostname) {
+  if (!hostname || hostname.length > 253) {
+    return false;
+  }
+
+  return hostname.split('.').every(
+    (label) =>
+      label.length > 0 &&
+      label.length <= 63 &&
+      /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/.test(label),
+  );
+}
+
 export function normalizeServerUrl(raw) {
   if (typeof raw !== 'string') {
     return '';
@@ -180,13 +193,7 @@ export function normalizeServerUrl(raw) {
         return '';
       }
     }
-    if (
-      !hostPart ||
-      hostPart.startsWith('.') ||
-      hostPart.endsWith('.') ||
-      hostPart.includes('..') ||
-      !/^[a-zA-Z0-9.-]+$/.test(hostPart)
-    ) {
+    if (!isValidHostname(hostPart)) {
       return '';
     }
   }

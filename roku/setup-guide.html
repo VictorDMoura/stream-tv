@@ -919,6 +919,14 @@
             const port = Number(portStr);
             return Number.isInteger(port) && port >= 1 && port <= 65535;
           };
+          const isValidHostname = (hostname) =>
+            hostname.length <= 253 &&
+            hostname.split('.').every(
+              (label) =>
+                label.length > 0 &&
+                label.length <= 63 &&
+                /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/.test(label),
+            );
 
           if (authority.startsWith('[')) {
             const closeIdx = authority.indexOf(']');
@@ -934,13 +942,7 @@
               const portPart = authority.slice(colonIdx + 1);
               if (portPart.includes(':') || !isValidPort(portPart)) return '';
             }
-            if (
-              !hostPart ||
-              hostPart.startsWith('.') ||
-              hostPart.endsWith('.') ||
-              hostPart.includes('..') ||
-              !/^[a-zA-Z0-9.-]+$/.test(hostPart)
-            ) {
+            if (!isValidHostname(hostPart)) {
               return '';
             }
           }
