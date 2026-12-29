@@ -15,6 +15,7 @@ Monorepo de streaming de vídeo sob demanda (VOD) para reproduzir mídia local d
 stream-tv/
 ├── backend/              # API, motor HLS/FFmpeg, telemetria e servidor estático (Java / Spring Boot)
 ├── frontend/             # Cliente Web / LG webOS (Angular)
+├── roku/                 # Cliente nativo opcional para Roku TV (BrightScript / SceneGraph)
 ├── scripts/
 │   ├── windows/          # Build (CDS), start/stop/status em background e painel TUI (PowerShell)
 │   ├── linux/            # Build (CDS), start/stop/status em background e painel TUI (Bash)
@@ -250,6 +251,16 @@ git pull
 ./scripts/linux/build-dist.sh
 ./scripts/linux/start-background.sh --media-dir "/caminho/dos/seus/filmes"
 ```
+
+---
+
+## Cliente nativo Roku TV (opcional)
+
+Além do frontend Angular para LG webOS, o repositório inclui um cliente nativo opcional em `roku/` (BrightScript / SceneGraph) que consome a mesma API REST e os streams HLS do backend, com seleção de faixa de áudio e configuração do IP do servidor salva na própria TV (`roRegistrySection`).
+
+- Guia passo a passo e scripts: [roku/README.md](roku/README.md)
+- Guia interativo no navegador (checklist, simulador do Modo Desenvolvedor, gerador de `.env` e teste de conexão via `npm run roku:guide`): [roku/setup-guide.html](roku/setup-guide.html)
+- Configuração guiada no terminal: `npm run roku:setup`
 
 ---
 

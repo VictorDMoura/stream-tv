@@ -14,8 +14,11 @@ Este monorepo implementa um servidor de streaming de vídeo sob demanda (VOD) em
 - **`frontend/` (Angular):**
   - Detém a interface de usuário, reprodução de vídeo, navegação otimizada para TV e empacotamento para LG webOS.
   - Não acessa o sistema de arquivos do servidor nem implementa regras de transcoding.
+- **`roku/` (BrightScript / SceneGraph, opcional):**
+  - Cliente nativo opcional para Roku TV com empacotamento/sideload em Node.js sem dependências externas.
+  - Consome exclusivamente os contratos HTTP do backend sem acessar o disco do servidor.
 - **Fronteira de integração:**
-  - `frontend/` e `backend/` comunicam-se exclusivamente por contratos HTTP explícitos (API REST + streams/manifests de mídia).
+  - `frontend/`, `roku/` e `backend/` comunicam-se exclusivamente por contratos HTTP explícitos (API REST + streams/manifests de mídia).
 
 ## 3. Invariantes Não-Negociáveis
 

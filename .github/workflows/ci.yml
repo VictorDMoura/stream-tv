@@ -117,3 +117,24 @@ jobs:
             }
             Write-Host "OK: $($f.Name)"
           }
+
+  roku:
+    name: Roku Tooling (Tests & Package Check)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+
+      - name: Show Node.js version
+        run: node --version
+
+      - name: Run Roku tooling tests
+        run: npm run roku:test
+
+      - name: Verify Roku package generation
+        run: npm run roku:package

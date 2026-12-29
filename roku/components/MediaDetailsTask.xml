@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MediaDetailsTask" extends="Task">
+    <interface>
+        <field id="baseUrl" type="string" />
+        <field id="mediaId" type="string" />
+        <field id="details" type="assocarray" />
+        <field id="errorMessage" type="string" />
+    </interface>
+    <script type="text/brightscript" uri="MediaDetailsTask.brs" />
+</component>

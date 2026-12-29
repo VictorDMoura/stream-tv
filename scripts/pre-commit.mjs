@@ -35,9 +35,10 @@ function runStep(label, command, args) {
 const stagedFiles = getStagedFiles();
 const hasBackendChanges = stagedFiles.some((file) => file.startsWith('backend/'));
 const hasFrontendChanges = stagedFiles.some((file) => file.startsWith('frontend/'));
+const hasRokuChanges = stagedFiles.some((file) => file.startsWith('roku/'));
 
-if (!hasBackendChanges && !hasFrontendChanges) {
-  console.log('[pre-commit] No backend/ or frontend/ files staged. Skipping module linters.');
+if (!hasBackendChanges && !hasFrontendChanges && !hasRokuChanges) {
+  console.log('[pre-commit] No backend/, frontend/, or roku/ files staged. Skipping module linters.');
   process.exit(0);
 }
 
@@ -48,6 +49,10 @@ if (hasBackendChanges) {
 if (hasFrontendChanges) {
   runStep('Frontend: ESLint (Angular)', 'npm', ['--prefix', 'frontend', 'run', 'lint']);
   runStep('Frontend: Prettier check', 'npm', ['--prefix', 'frontend', 'run', 'format:check']);
+}
+
+if (hasRokuChanges) {
+  runStep('Roku: Tooling tests (node:test)', 'npm', ['run', 'roku:test']);
 }
 
 console.log('\n[pre-commit] All checks passed!');

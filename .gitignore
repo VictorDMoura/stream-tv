@@ -39,6 +39,10 @@ pnpm-debug.log*
 *.ipk
 .webos/
 
+# Roku
+stream-tv-roku.zip
+roku/dist/
+
 # Mídia local e caches de transcoding/HLS (ancorados na raiz)
 *.mp4
 *.mkv
