@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -122,6 +123,14 @@ export function loadRokuEnv(envPath, processEnv = process.env) {
   return resolved;
 }
 
+function isValidPort(portStr) {
+  if (!/^\d{1,5}$/.test(portStr)) {
+    return false;
+  }
+  const port = Number(portStr);
+  return Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
 export function normalizeServerUrl(raw) {
   if (typeof raw !== 'string') {
     return '';
@@ -132,15 +141,55 @@ export function normalizeServerUrl(raw) {
     return '';
   }
 
-  if (/[\s\x00-\x1f\x7f"']/.test(trimmed)) {
+  if (/[\s\x00-\x1f\x7f"'\\@?#]/.test(trimmed)) {
     return '';
   }
 
-  if (trimmed.includes('://') && !/^https?:\/\//i.test(trimmed)) {
+  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\//.exec(trimmed);
+  if (schemeMatch && !/^https?$/i.test(schemeMatch[1])) {
     return '';
   }
 
-  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+  const withScheme = schemeMatch ? trimmed : `http://${trimmed}`;
+  const withoutScheme = withScheme.replace(/^https?:\/\//i, '');
+  const authority = withoutScheme.endsWith('/') ? withoutScheme.slice(0, -1) : withoutScheme;
+
+  if (!authority || authority.includes('/') || authority.endsWith(':')) {
+    return '';
+  }
+
+  if (authority.startsWith('[')) {
+    const closeIdx = authority.indexOf(']');
+    if (closeIdx <= 1) {
+      return '';
+    }
+    const ipv6 = authority.slice(1, closeIdx);
+    if (!/^[0-9a-fA-F:]+$/.test(ipv6)) {
+      return '';
+    }
+    const rest = authority.slice(closeIdx + 1);
+    if (rest && (!rest.startsWith(':') || !isValidPort(rest.slice(1)))) {
+      return '';
+    }
+  } else {
+    const colonIdx = authority.indexOf(':');
+    const hostPart = colonIdx >= 0 ? authority.slice(0, colonIdx) : authority;
+    if (colonIdx >= 0) {
+      const portPart = authority.slice(colonIdx + 1);
+      if (portPart.includes(':') || !isValidPort(portPart)) {
+        return '';
+      }
+    }
+    if (
+      !hostPart ||
+      hostPart.startsWith('.') ||
+      hostPart.endsWith('.') ||
+      hostPart.includes('..') ||
+      !/^[a-zA-Z0-9.-]+$/.test(hostPart)
+    ) {
+      return '';
+    }
+  }
 
   let parsed;
   try {
@@ -149,11 +198,23 @@ export function normalizeServerUrl(raw) {
     return '';
   }
 
-  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
+  if (
+    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+    !parsed.hostname ||
+    parsed.username ||
+    parsed.password ||
+    parsed.pathname !== '/' ||
+    parsed.search ||
+    parsed.hash
+  ) {
     return '';
   }
 
-  return withScheme.replace(/\/+$/, '');
+  if (parsed.port && !isValidPort(parsed.port)) {
+    return '';
+  }
+
+  return parsed.origin;
 }
 
 export function validateRokuHost(raw) {
@@ -697,4 +758,135 @@ export async function deployZipToRoku({
     launched,
     launchWarning,
   };
+}
+
+export function checkBackendConnection(rawServerUrl, { timeoutMs = 7000 } = {}) {
+  const origin = normalizeServerUrl(rawServerUrl);
+  if (!origin) {
+    return Promise.resolve({
+      ok: false,
+      statusCode: 400,
+      error: 'URL invalida. Use exatamente http(s)://host[:port] (sem usuario, caminho, query ou fragmento).',
+    });
+  }
+
+  const targetUrl = new URL('/api/media', origin);
+  const client = targetUrl.protocol === 'https:' ? https : http;
+
+  return new Promise((resolve) => {
+    const req = client.request(
+      targetUrl,
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          const code = res.statusCode ?? 0;
+          if (code !== 200) {
+            resolve({
+              ok: false,
+              statusCode: 502,
+              error: `Backend respondeu HTTP ${code} em ${targetUrl.href}.`,
+            });
+            return;
+          }
+
+          try {
+            const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            if (!Array.isArray(parsed)) {
+              resolve({
+                ok: false,
+                statusCode: 502,
+                error: `Resposta recebida de ${targetUrl.href}, mas o JSON nao e uma lista de midias.`,
+              });
+              return;
+            }
+            resolve({
+              ok: true,
+              statusCode: 200,
+              url: origin,
+              mediaCount: parsed.length,
+            });
+          } catch {
+            resolve({
+              ok: false,
+              statusCode: 502,
+              error: `Resposta invalida (JSON esperado) em ${targetUrl.href}.`,
+            });
+          }
+        });
+      },
+    );
+
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error(`tempo esgotado (${timeoutMs}ms)`));
+    });
+
+    req.on('error', (err) => {
+      resolve({
+        ok: false,
+        statusCode: 502,
+        error: `Nao foi possivel acessar ${targetUrl.href} (${err.message}). Confira se o backend esta ligado e a porta liberada no firewall.`,
+      });
+    });
+
+    req.end();
+  });
+}
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+export function createGuideServer({ guideHtmlPath, timeoutMs = 7000 }) {
+  return http.createServer(async (req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+
+    if (reqUrl.pathname === '/' || reqUrl.pathname === '/setup-guide.html') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        sendJson(res, 405, { ok: false, error: 'Metodo nao permitido.' });
+        return;
+      }
+
+      try {
+        const html = fs.readFileSync(guideHtmlPath);
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Content-Length': html.length,
+        });
+        if (req.method === 'HEAD') {
+          res.end();
+        } else {
+          res.end(html);
+        }
+      } catch {
+        sendJson(res, 500, { ok: false, error: 'Nao foi possivel carregar setup-guide.html.' });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/check-backend') {
+      if (req.method !== 'GET') {
+        sendJson(res, 405, { ok: false, error: 'Metodo nao permitido.' });
+        return;
+      }
+
+      const target = reqUrl.searchParams.get('url') ?? '';
+      const result = await checkBackendConnection(target, { timeoutMs });
+      sendJson(res, result.statusCode, result);
+      return;
+    }
+
+    sendJson(res, 404, { ok: false, error: 'Rota nao encontrada.' });
+  });
 }

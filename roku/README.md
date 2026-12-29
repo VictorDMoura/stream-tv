@@ -11,14 +11,15 @@ Cliente opcional em **BrightScript / SceneGraph** para reproduzir o catálogo do
 
 ## Início rápido
 
-### Opção 1 — Guia interativo no navegador
+### Opção 1 — Guia interativo no navegador (recomendado: `npm run roku:guide`)
 
-Abra o arquivo [setup-guide.html](setup-guide.html) diretamente no seu navegador. Ele inclui:
+Na raiz do repositório, inicie o servidor local do guia:
 
-- checklist com progresso salvo localmente;
-- simulador da sequência do controle remoto para ativar o Modo Desenvolvedor;
-- gerador local de `roku/.env` e comandos prontos (sem enviar dados para fora da sua máquina);
-- botão para testar a conexão com `GET /api/media`.
+```powershell
+npm run roku:guide
+```
+
+Ele abre o guia em `http://127.0.0.1:4310` com endpoint same-origin (`GET /api/check-backend`) para testar a conexão com `GET /api/media` sem restrições de `file://` ou CORS. Você também pode abrir [setup-guide.html](setup-guide.html) diretamente offline para consultar o checklist, o simulador do Modo Desenvolvedor e gerar `roku/.env`.
 
 ### Opção 2 — Wizard interativo no terminal
 
@@ -44,6 +45,7 @@ Use [roku/.env.example](.env.example) como referência. As variáveis do ambient
 ## Scripts disponíveis (na raiz do monorepo)
 
 ```powershell
+npm run roku:guide    # Abre o guia interativo local (com teste de conexão sem depender de file://)
 npm run roku:setup    # Assistente interativo: cria roku/.env e opcionalmente instala na TV
 npm run roku:package  # Gera roku/dist/stream-tv-roku.zip sem alterar arquivos rastreados
 npm run roku:deploy   # Empacota, faz upload via HTTP Digest e abre o app via ECP

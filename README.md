@@ -259,7 +259,7 @@ git pull
 Além do frontend Angular para LG webOS, o repositório inclui um cliente nativo opcional em `roku/` (BrightScript / SceneGraph) que consome a mesma API REST e os streams HLS do backend, com seleção de faixa de áudio e configuração do IP do servidor salva na própria TV (`roRegistrySection`).
 
 - Guia passo a passo e scripts: [roku/README.md](roku/README.md)
-- Guia interativo no navegador (checklist, simulador do Modo Desenvolvedor, gerador de `.env` e teste de conexão): [roku/setup-guide.html](roku/setup-guide.html)
+- Guia interativo no navegador (checklist, simulador do Modo Desenvolvedor, gerador de `.env` e teste de conexão via `npm run roku:guide`): [roku/setup-guide.html](roku/setup-guide.html)
 - Configuração guiada no terminal: `npm run roku:setup`
 
 ---

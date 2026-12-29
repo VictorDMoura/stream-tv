@@ -579,7 +579,9 @@
               placeholder="http://192.168.1.100:8080"
               autocomplete="off"
             />
-            <span class="hint">Opcional: também pode ser configurada direto na TV.</span>
+            <span class="hint" id="serverUrlHint">
+              Formato exato: http(s)://host[:porta] (sem caminho, query ou fragmento).
+            </span>
           </label>
         </div>
 
@@ -798,6 +800,7 @@
           rokuUser: document.getElementById('rokuUser'),
           rokuPass: document.getElementById('rokuPass'),
           serverUrl: document.getElementById('serverUrl'),
+          serverUrlHint: document.getElementById('serverUrlHint'),
           togglePassBtn: document.getElementById('togglePassBtn'),
           includePassCheck: document.getElementById('includePassCheck'),
           osButtons: Array.from(document.querySelectorAll('.os-tabs button[data-os]')),
@@ -903,13 +906,60 @@
         function normalizeUrl(raw) {
           const trimmed = String(raw || '').trim();
           if (!trimmed) return '';
-          if (/\s/.test(trimmed)) return '';
-          if (trimmed.includes('://') && !/^https?:\/\//i.test(trimmed)) return '';
-          const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+          if (/[\s\x00-\x1f\x7f"'\\@?#]/.test(trimmed)) return '';
+          const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\//.exec(trimmed);
+          if (schemeMatch && !/^https?$/i.test(schemeMatch[1])) return '';
+          const withScheme = schemeMatch ? trimmed : `http://${trimmed}`;
+          const withoutScheme = withScheme.replace(/^https?:\/\//i, '');
+          const authority = withoutScheme.endsWith('/') ? withoutScheme.slice(0, -1) : withoutScheme;
+          if (!authority || authority.includes('/') || authority.endsWith(':')) return '';
+
+          const isValidPort = (portStr) => {
+            if (!/^\d{1,5}$/.test(portStr)) return false;
+            const port = Number(portStr);
+            return Number.isInteger(port) && port >= 1 && port <= 65535;
+          };
+
+          if (authority.startsWith('[')) {
+            const closeIdx = authority.indexOf(']');
+            if (closeIdx <= 1) return '';
+            const ipv6 = authority.slice(1, closeIdx);
+            if (!/^[0-9a-fA-F:]+$/.test(ipv6)) return '';
+            const rest = authority.slice(closeIdx + 1);
+            if (rest && (!rest.startsWith(':') || !isValidPort(rest.slice(1)))) return '';
+          } else {
+            const colonIdx = authority.indexOf(':');
+            const hostPart = colonIdx >= 0 ? authority.slice(0, colonIdx) : authority;
+            if (colonIdx >= 0) {
+              const portPart = authority.slice(colonIdx + 1);
+              if (portPart.includes(':') || !isValidPort(portPart)) return '';
+            }
+            if (
+              !hostPart ||
+              hostPart.startsWith('.') ||
+              hostPart.endsWith('.') ||
+              hostPart.includes('..') ||
+              !/^[a-zA-Z0-9.-]+$/.test(hostPart)
+            ) {
+              return '';
+            }
+          }
+
           try {
-            const parsed = new URL(candidate);
-            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
-            return candidate.replace(/\/+$/, '');
+            const parsed = new URL(withScheme);
+            if (
+              (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+              !parsed.hostname ||
+              parsed.username ||
+              parsed.password ||
+              parsed.pathname !== '/' ||
+              parsed.search ||
+              parsed.hash
+            ) {
+              return '';
+            }
+            if (parsed.port && !isValidPort(parsed.port)) return '';
+            return parsed.origin;
           } catch {
             return '';
           }
@@ -921,12 +971,25 @@
           const rawPass = elements.rokuPass.value;
           const includePass = elements.includePassCheck.checked;
           const passValue = includePass && rawPass ? rawPass : '<SUA_SENHA_ROKU>';
-          const serverUrl = normalizeUrl(elements.serverUrl.value) || 'http://192.168.1.100:8080';
-          return { host, user, passValue, serverUrl, includePass };
+          const rawServerUrl = elements.serverUrl.value.trim();
+          const normalizedServer = normalizeUrl(rawServerUrl);
+          const serverUrl = normalizedServer || 'http://192.168.1.100:8080';
+          const serverUrlInvalid = Boolean(rawServerUrl) && !normalizedServer;
+          return { host, user, passValue, serverUrl, serverUrlInvalid, includePass };
         }
 
         function renderOutputs() {
-          const { host, user, passValue, serverUrl } = getValues();
+          const { host, user, passValue, serverUrl, serverUrlInvalid } = getValues();
+
+          if (serverUrlInvalid) {
+            elements.serverUrlHint.textContent =
+              'URL inválida. Use exatamente http(s)://host[:porta] (sem credenciais, caminho, query ou fragmento).';
+            elements.serverUrlHint.style.color = '#f87171';
+          } else {
+            elements.serverUrlHint.textContent =
+              'Formato exato: http(s)://host[:porta] (sem caminho, query ou fragmento).';
+            elements.serverUrlHint.style.color = '';
+          }
 
           elements.envPreview.textContent = [
             '# Configuracao local do cliente Roku (nao commitar)',
@@ -1044,37 +1107,49 @@
         elements.testBackendBtn.addEventListener('click', async () => {
           const url = normalizeUrl(elements.serverUrl.value);
           if (!url) {
-            setBackendStatus('err', 'Informe uma URL válida em STREAMTV_SERVER_URL (ex.: http://192.168.1.100:8080).');
+            setBackendStatus(
+              'err',
+              'Informe uma URL válida no formato exato http(s)://host[:porta] (sem credenciais, caminho, query ou fragmento).',
+            );
             return;
           }
 
-          setBackendStatus('pending', `Testando ${url}/api/media ...`);
+          if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') {
+            const curlCmd = state.os === 'windows' ? `curl.exe "${url}/api/media"` : `curl "${url}/api/media"`;
+            setBackendStatus(
+              'pending',
+              `Para testar a conexão diretamente no navegador sem restrições de file://, inicie o guia com "npm run roku:guide" (endpoint local /api/check-backend). Ou valide no terminal com: ${curlCmd}`,
+            );
+            return;
+          }
+
+          setBackendStatus('pending', `Testando ${url}/api/media via servidor local do guia ...`);
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 7000);
+          const timer = setTimeout(() => controller.abort(), 9000);
 
           try {
-            const response = await fetch(`${url}/api/media`, {
+            const response = await fetch(`/api/check-backend?url=${encodeURIComponent(url)}`, {
               method: 'GET',
               signal: controller.signal,
             });
-            if (!response.ok) {
-              setBackendStatus('err', `Backend respondeu HTTP ${response.status} em ${url}/api/media.`);
-              return;
-            }
             const data = await response.json();
-            if (!Array.isArray(data)) {
-              setBackendStatus('err', 'Resposta recebida, mas o JSON não é uma lista de mídias.');
+            if (!response.ok || !data || !data.ok) {
+              setBackendStatus(
+                'err',
+                (data && data.error) || `Falha ao testar ${url}/api/media (HTTP ${response.status}).`,
+              );
               return;
             }
             setBackendStatus(
               'ok',
-              `Conexão confirmada! ${data.length} mídia(s) encontrada(s) em ${url}/api/media.`,
+              `Conexão confirmada! ${data.mediaCount} mídia(s) encontrada(s) em ${data.url}/api/media.`,
             );
           } catch (err) {
-            const reason = err && err.name === 'AbortError' ? 'tempo esgotado (7s)' : 'falha de rede ou bloqueio de CORS';
+            const reason =
+              err && err.name === 'AbortError' ? 'tempo esgotado (9s)' : 'servidor local do guia indisponível';
             setBackendStatus(
               'err',
-              `Não foi possível acessar ${url}/api/media (${reason}). Confira se o backend está ligado, a porta 8080 liberada no firewall e, se abriu este HTML via file://, lembre que o navegador pode bloquear CORS mesmo com a Roku funcionando.`,
+              `Não foi possível concluir o teste (${reason}). Certifique-se de abrir o guia via "npm run roku:guide".`,
             );
           } finally {
             clearTimeout(timer);

@@ -259,7 +259,7 @@ git pull
 Alongside the Angular client for LG webOS, this repository includes an optional native Roku TV client in `roku/` (BrightScript / SceneGraph) that consumes the same REST API and HLS streams from the backend, with audio track selection and server URL persistence on the TV (`roRegistrySection`).
 
 - Setup instructions and CLI scripts: [roku/README.md](roku/README.md)
-- Interactive browser setup guide (checklist, Developer Mode simulator, `.env` generator, and connection test): [roku/setup-guide.html](roku/setup-guide.html)
+- Interactive browser setup guide (checklist, Developer Mode simulator, `.env` generator, and connection test via `npm run roku:guide`): [roku/setup-guide.html](roku/setup-guide.html)
 - Interactive terminal setup wizard: `npm run roku:setup`
 
 ---

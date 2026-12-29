@@ -6,10 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import zlib from 'node:zlib';
 import {
   buildDigestAuthHeader,
   buildRokuPackageEntries,
+  checkBackendConnection,
+  createGuideServer,
   createZipBuffer,
   deployZipToRoku,
   detectLanIpv4Addresses,
@@ -104,13 +107,60 @@ test('loadRokuEnv prioriza process.env sobre arquivo .env', () => {
   }
 });
 
+const SERVER_URL_VALID_CASES = [
+  ['http://192.168.1.100:8080', 'http://192.168.1.100:8080'],
+  ['http://192.168.1.100:8080/', 'http://192.168.1.100:8080'],
+  ['192.168.1.100:8080', 'http://192.168.1.100:8080'],
+  ['192.168.1.100:8080/', 'http://192.168.1.100:8080'],
+  ['https://tv.local:8443', 'https://tv.local:8443'],
+  ['http://[::1]:8080', 'http://[::1]:8080'],
+  ['http://localhost', 'http://localhost'],
+];
+
+const SERVER_URL_INVALID_CASES = [
+  '',
+  'ftp://192.168.1.100:21',
+  'http://192.168.1.100:8080"',
+  'http://192.168.1.100:8080 extra',
+  'http://user:pass@192.168.1.100:8080',
+  'http://user@192.168.1.100:8080',
+  'http://192.168.1.100:8080/api',
+  'http://192.168.1.100:8080/a/b',
+  'http://192.168.1.100:8080//',
+  'https://tv.local:8443///',
+  '192.168.1.100:8080/media',
+  'http://192.168.1.100:8080?x=1',
+  'http://192.168.1.100:8080/?x=1',
+  'http://192.168.1.100:8080?',
+  'http://192.168.1.100:8080#top',
+  'http://192.168.1.100:8080/#top',
+  'http://192.168.1.100:8080#',
+  'http://u:p@192.168.1.100:8080/x?y=1#z',
+  'http://192.168.1.100:0',
+  'http://192.168.1.100:65536',
+  'http://192.168.1.100:abc',
+  'http://192.168.1.100:',
+  'http://192.168.1.100:8080\\a',
+];
+
+function extractSetupGuideNormalizeUrl() {
+  const html = fs.readFileSync(path.join(rokuDir, 'setup-guide.html'), 'utf8');
+  const startMarker = 'function normalizeUrl(raw) {';
+  const endMarker = 'function getValues() {';
+  const startIdx = html.indexOf(startMarker);
+  const endIdx = html.indexOf(endMarker, startIdx);
+  assert.ok(startIdx >= 0 && endIdx > startIdx, 'normalizeUrl deve existir em setup-guide.html');
+  const fnSource = html.slice(startIdx, endIdx);
+  return vm.runInNewContext(`(${fnSource})`, { URL });
+}
+
 test('normalizeServerUrl e validateRokuHost validam entradas seguras', () => {
-  assert.equal(normalizeServerUrl('192.168.1.100:8080/'), 'http://192.168.1.100:8080');
-  assert.equal(normalizeServerUrl('https://tv.local:8443///'), 'https://tv.local:8443');
-  assert.equal(normalizeServerUrl(''), '');
-  assert.equal(normalizeServerUrl('ftp://192.168.1.100:21'), '');
-  assert.equal(normalizeServerUrl('http://192.168.1.100:8080"'), '');
-  assert.equal(normalizeServerUrl('http://192.168.1.100:8080 extra'), '');
+  for (const [input, expected] of SERVER_URL_VALID_CASES) {
+    assert.equal(normalizeServerUrl(input), expected, `esperado valido para "${input}"`);
+  }
+  for (const input of SERVER_URL_INVALID_CASES) {
+    assert.equal(normalizeServerUrl(input), '', `esperado rejeitado para "${input}"`);
+  }
 
   assert.equal(validateRokuHost('192.168.1.50'), '192.168.1.50');
   assert.equal(validateRokuHost('roku-sala.local'), 'roku-sala.local');
@@ -118,6 +168,16 @@ test('normalizeServerUrl e validateRokuHost validam entradas seguras', () => {
   assert.equal(validateRokuHost('http://192.168.1.50'), '');
   assert.equal(validateRokuHost('192.168.1.50/plugin_install'), '');
   assert.equal(validateRokuHost('192.168.1.50; rm -rf /'), '');
+});
+
+test('normalizeUrl em setup-guide.html tem paridade com normalizeServerUrl', () => {
+  const browserNormalizeUrl = extractSetupGuideNormalizeUrl();
+  for (const [input, expected] of SERVER_URL_VALID_CASES) {
+    assert.equal(browserNormalizeUrl(input), expected, `browser valido para "${input}"`);
+  }
+  for (const input of SERVER_URL_INVALID_CASES) {
+    assert.equal(browserNormalizeUrl(input), '', `browser rejeitado para "${input}"`);
+  }
 });
 
 test('detectLanIpv4Addresses ordena IPs privados priorizando 192.168.x.x', () => {
@@ -368,4 +428,97 @@ test('auditoria estatica dos arquivos BrightScript e SceneGraph', () => {
     !mainSceneXml.includes('focusFootprintBitmapUri=""'),
     'MainScene.xml nao deve desabilitar o indicador nativo de foco',
   );
+
+  const configBrs = fs.readFileSync(path.join(rokuDir, 'source', 'config.brs'), 'utf8');
+  for (const token of ['"@"', '"?"', '"#"', '"/"', '65535']) {
+    assert.ok(
+      configBrs.includes(token),
+      `source/config.brs deve validar ${token} em normalizeServerUrl()`,
+    );
+  }
+});
+
+test('createGuideServer e checkBackendConnection validam URLs e testam /api/media sem CORS', async () => {
+  const mockBackend = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/api/media') {
+      const payload = JSON.stringify([
+        { id: '1', title: 'Filme A' },
+        { id: '2', title: 'Filme B' },
+      ]);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(payload);
+      return;
+    }
+    res.writeHead(404);
+    res.end('');
+  });
+
+  const closedPortProbe = http.createServer();
+  await new Promise((resolve) => mockBackend.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve) => closedPortProbe.listen(0, '127.0.0.1', resolve));
+  const closedPort = closedPortProbe.address().port;
+  await new Promise((resolve) => closedPortProbe.close(resolve));
+
+  const guideServer = createGuideServer({
+    guideHtmlPath: path.join(rokuDir, 'setup-guide.html'),
+    timeoutMs: 3000,
+  });
+  await new Promise((resolve) => guideServer.listen(0, '127.0.0.1', resolve));
+
+  const fetchJsonLocal = (port, reqPath) =>
+    new Promise((resolve, reject) => {
+      http
+        .get({ hostname: '127.0.0.1', port, path: reqPath }, (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            resolve({
+              statusCode: res.statusCode,
+              contentType: res.headers['content-type'] || '',
+              body: Buffer.concat(chunks).toString('utf8'),
+            });
+          });
+        })
+        .on('error', reject);
+    });
+
+  try {
+    const guidePort = guideServer.address().port;
+    const mockOrigin = `http://127.0.0.1:${mockBackend.address().port}`;
+
+    const pageRes = await fetchJsonLocal(guidePort, '/');
+    assert.equal(pageRes.statusCode, 200);
+    assert.match(pageRes.contentType, /text\/html/i);
+    assert.match(pageRes.body, /StreamTV — Guia Interativo do Cliente Roku TV/);
+
+    const okRes = await fetchJsonLocal(
+      guidePort,
+      `/api/check-backend?url=${encodeURIComponent(mockOrigin)}`,
+    );
+    assert.equal(okRes.statusCode, 200);
+    const okJson = JSON.parse(okRes.body);
+    assert.equal(okJson.ok, true);
+    assert.equal(okJson.mediaCount, 2);
+
+    const directOk = await checkBackendConnection(mockOrigin, { timeoutMs: 3000 });
+    assert.equal(directOk.ok, true);
+    assert.equal(directOk.mediaCount, 2);
+
+    const badRes = await fetchJsonLocal(
+      guidePort,
+      `/api/check-backend?url=${encodeURIComponent('http://user:pass@127.0.0.1:8080/api?a=1#b')}`,
+    );
+    assert.equal(badRes.statusCode, 400);
+    assert.equal(JSON.parse(badRes.body).ok, false);
+
+    const offlineRes = await fetchJsonLocal(
+      guidePort,
+      `/api/check-backend?url=${encodeURIComponent(`http://127.0.0.1:${closedPort}`)}`,
+    );
+    assert.equal(offlineRes.statusCode, 502);
+    assert.equal(JSON.parse(offlineRes.body).ok, false);
+  } finally {
+    await new Promise((resolve) => guideServer.close(resolve));
+    await new Promise((resolve) => mockBackend.close(resolve));
+  }
 });

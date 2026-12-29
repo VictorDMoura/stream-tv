@@ -8,6 +8,7 @@
     "lint:backend": "node scripts/run-backend-checkstyle.mjs",
     "lint": "npm run lint:backend && npm run lint:frontend",
     "roku:setup": "node roku/scripts/roku-setup.mjs",
+    "roku:guide": "node roku/scripts/roku-guide.mjs",
     "roku:package": "node roku/scripts/roku-package.mjs",
     "roku:deploy": "node roku/scripts/roku-deploy.mjs",
     "roku:test": "node --test roku/scripts/roku-tools.test.mjs"
